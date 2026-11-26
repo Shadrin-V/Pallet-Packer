@@ -120,7 +120,9 @@ export function validateLoad(load: Load): EngineError[] {
       errors.push({ code: 'ERR_INVALID_ROTATION', details: { cargoTypeId: c.id, value: c.rotation } });
     }
 
-    if (c.nesting.nestable) {
+    // Contract 0.20.0 (ADR 028): the packer keys nesting off `state`, so the step is required for
+    // `state === 'verschachtelt'` as well as for `nestable` (nestable:false used to bypass this).
+    if (c.nesting.nestable || c.state === 'verschachtelt') {
       const step = c.nesting.stepHeight;
       if (step === undefined || !Number.isInteger(step) || step <= 0 || step > c.height) {
         errors.push({

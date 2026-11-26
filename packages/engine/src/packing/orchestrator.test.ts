@@ -11,6 +11,7 @@ import type {
 } from '../model/index';
 import { findGeometryViolations } from '../geometry/geometry';
 import { columnPlacements, packLoad } from './orchestrator';
+import { validateLoad } from '../validation/validate';
 import { computeVerticalStack } from './vertical';
 
 describe('columnPlacements', () => {
@@ -304,11 +305,10 @@ describe('packLoad (qrd.7)', () => {
 
 describe('packLoad — regression (qrd.7 whole-branch review): column dz vs computeVerticalStack', () => {
   it('verschachtelt + nestable:false + pairwise, no stepHeight: dz falls back to 0, no OOB', () => {
-    // Contract-valid degenerate input: stepHeight validation is gated on nestable:true (validate.ts),
-    // so nestable:false + state:'verschachtelt' + nestingMode:'pairwise' with no stepHeight is legal.
-    // computeVerticalStack (pairwise, hd = stepHeight ?? 0 = 0) reports a tight count of 5 for
-    // H=1000, Hk=3000 (1 bottom single + 2 pairs, pairAdd=H). columnPlacements must not space those
-    // 5 tiers by full cargo.height (which would put the column at 5*1000=5000mm, over the 3000mm hold).
+    // Contract-INVALID since 0.20.0 (ADR 028): validateLoad now rejects verschachtelt without a step.
+    // packLoad stays OOB-safe on unvalidated input. computeVerticalStack (pairwise, hd = stepHeight ?? 0
+    // = 0) reports a tight count of 5 for H=1000, Hk=3000 (1 bottom single + 2 pairs, pairAdd=H).
+    // columnPlacements must not space those 5 tiers by full cargo.height (5*1000=5000mm, over the 3000mm hold).
     const l = load({
       vehicle: { id: 'v', name: 'V', length: 1000, width: 1000, height: 3000 },
       cargo: [
@@ -323,6 +323,7 @@ describe('packLoad — regression (qrd.7 whole-branch review): column dz vs comp
         }),
       ],
     });
+    expect(validateLoad(l).map((e) => e.code)).toContain('ERR_INVALID_NESTING');
     const layout = packLoad(l);
     expect(layout.metrics.totalPlaced).toBe(5);
     expect(findGeometryViolations(l, layout)).toEqual([]);
@@ -331,10 +332,10 @@ describe('packLoad — regression (qrd.7 whole-branch review): column dz vs comp
 
 /**
  * Cargo arbitrary: small dims, random rotation/state/nesting/orderId; ids assigned by array index.
- * `nestable` and `state` vary independently (NOT hard-coupled: a validated load only requires
- * stepHeight when nestable:true — validate.ts — but the packer itself keys off `state`, not
- * `nestable`; see the regression test above), and `stepHeight` is sometimes omitted, so the
- * generator can reach the nested + no-stepHeight fallback path (qrd.7 review).
+ * `nestable` and `state` vary independently (NOT hard-coupled), and `stepHeight` is sometimes omitted:
+ * such inputs are contract-INVALID since 0.20.0 (ADR 028; validateLoad requires a step whenever
+ * `nestable` or `state === 'verschachtelt'`), but packLoad stays OOB-safe on unvalidated input, so
+ * the generator keeps reaching the nested + no-stepHeight fallback path (qrd.7 review).
  */
 function arbCargo(): fc.Arbitrary<CargoType> {
   return fc

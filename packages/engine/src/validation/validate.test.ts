@@ -85,6 +85,30 @@ describe('validateLoad (api-contract 0.1.0)', () => {
     expect(codes(baseLoad([nested]))).toContain('ERR_INVALID_NESTING');
   });
 
+  describe('nesting step keyed on state (contract 0.20.0, ADR 028)', () => {
+    const lkw = (c: Partial<CargoType>) =>
+      baseCargo({ length: 1200, width: 800, height: 1000, state: 'verschachtelt', ...c });
+
+    it.each(['pairwise', 'sequential'] as const)(
+      'rejects verschachtelt + nestable:false without a step (%s)',
+      (nestingMode) => {
+        expect(codes(baseLoad([lkw({ nesting: { nestable: false, nestingMode } })]))).toContain('ERR_INVALID_NESTING');
+      },
+    );
+
+    it('rejects verschachtelt + nestable:false with stepHeight above height', () => {
+      expect(codes(baseLoad([lkw({ nesting: { nestable: false, stepHeight: 5000 } })]))).toContain('ERR_INVALID_NESTING');
+    });
+
+    it('accepts verschachtelt + nestable:false with a valid stepHeight', () => {
+      expect(codes(baseLoad([lkw({ nesting: { nestable: false, stepHeight: 150 } })]))).not.toContain('ERR_INVALID_NESTING');
+    });
+
+    it('accepts entschachtelt without a step', () => {
+      expect(codes(baseLoad([lkw({ state: 'entschachtelt', nesting: { nestable: false } })]))).toEqual([]);
+    });
+  });
+
   it('rejects an unknown rotation rule with ERR_INVALID_ROTATION', () => {
     const bad = baseCargo({ rotation: 'diagonal' as CargoType['rotation'] });
     expect(codes(baseLoad([bad]))).toContain('ERR_INVALID_ROTATION');

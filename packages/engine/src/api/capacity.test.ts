@@ -44,6 +44,27 @@ describe('maxUnitsInVehicle', () => {
     expect(maxUnitsInVehicle(pallet, v)).toBe(computeStack(pallet, v).count);
   });
 
+  // ADR 028: LKW Standard 13600×2450×2450, груз 1200×800×1000 (konsilium-17/skeptik.md).
+  describe('вложение по state, не по nestable (контракт 0.20.0)', () => {
+    const lkw: Vehicle = { id: 'lkw', name: 'LKW', length: 13600, width: 2450, height: 2450 };
+    const nested = (nesting: CargoType['nesting'], extra: Partial<CargoType> = {}): CargoType => ({
+      ...cube, length: 1200, width: 800, height: 1000, state: 'verschachtelt', nesting, ...extra,
+    });
+
+    it('невалидные входы → 0 (было 68 / 102 / 34)', () => {
+      expect(maxUnitsInVehicle(nested({ nestable: false, nestingMode: 'sequential' }, { stacking: { stackable: false, maxTiers: 1 } }), lkw)).toBe(0);
+      expect(maxUnitsInVehicle(nested({ nestable: false, nestingMode: 'pairwise' }), lkw)).toBe(0);
+      expect(maxUnitsInVehicle(nested({ nestable: false, stepHeight: 5000 }), lkw)).toBe(0);
+    });
+
+    it('stepHeight:150 — nestable:false и nestable:true дают одно число > 0', () => {
+      const a = maxUnitsInVehicle(nested({ nestable: false, stepHeight: 150 }), lkw);
+      const b = maxUnitsInVehicle(nested({ nestable: true, stepHeight: 150 }), lkw);
+      expect(a).toBe(b);
+      expect(a).toBeGreaterThan(0);
+    });
+  });
+
   it('не мутирует вход', () => {
     const c = structuredClone(cube);
     maxUnitsInVehicle(c, hold);
