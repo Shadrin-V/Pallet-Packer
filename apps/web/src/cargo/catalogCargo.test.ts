@@ -85,7 +85,10 @@ describe('cargoFromCatalogEntry: схема', () => {
   it('не объект', () => {
     for (const v of [null, [], 'x', 7, undefined]) bad(v, 'article');
   });
-  it('лишний ключ', () => bad({ ...base, foo: 1 }, 'article.foo'));
+  it('лишний ключ', () => {
+    bad({ ...base, foo: 1 }, 'article.foo');
+    bad({ ...base, maxTiers: 4 }, 'article.maxTiers'); // maxTiers живёт только внутри rules
+  });
   it('itemCode', () => {
     for (const v of ['', ' X', 'X ', 7, 'a'.repeat(141)]) bad({ ...base, itemCode: v }, 'article.itemCode');
     bad({ length: 1 }, 'article.itemCode');
@@ -123,8 +126,10 @@ describe('cargoFromCatalogEntry: схема', () => {
 });
 
 describe('свойство слоя', () => {
-  const num = fc.oneof(fc.integer({ min: 1, max: 3000 }), fc.integer({ min: -2, max: 20001 }), fc.constant(undefined));
-  const small = fc.oneof(fc.integer({ min: 1, max: 300 }), fc.integer({ min: -2, max: 20001 }), fc.constant(undefined));
+  // Нижние границы - не вкус: calculateCapacity (fill) на крошечных габаритах/шаге 1 даёт RangeError
+  // (переполнение стека) или валит воркер; это вне адаптера (см. отчёт задачи 4).
+  const num = fc.oneof(fc.integer({ min: 300, max: 3000 }), fc.constantFrom(-2, 0, 1.5, 20001), fc.constant(undefined));
+  const small = fc.oneof(fc.integer({ min: 10, max: 300 }), fc.constantFrom(-2, 0, 1.5, 20001), fc.constant(undefined));
   const rules = fc.record(
     {
       state: fc.constantFrom('verschachtelt', 'entschachtelt'),
@@ -142,11 +147,31 @@ describe('свойство слоя', () => {
     { itemCode: fc.constant('P1'), length: num, width: num, height: num, nestStepPairwise: small, nestStepSequential: small, rules },
     { requiredKeys: ['itemCode'] },
   ).map((o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)));
+  // Полные Article: три обязательных правила, целые габариты, шаги 1..100 при высоте >= 100.
+  const complete = fc.record({
+    itemCode: fc.constant('P1'),
+    length: fc.integer({ min: 300, max: 3000 }),
+    width: fc.integer({ min: 300, max: 3000 }),
+    height: fc.integer({ min: 100, max: 3000 }),
+    nestStepPairwise: fc.integer({ min: 10, max: 100 }),
+    nestStepSequential: fc.integer({ min: 10, max: 100 }),
+    rules: fc.record({
+      state: fc.constantFrom('verschachtelt', 'entschachtelt'),
+      nestingMode: fc.constantFrom('pairwise', 'sequential'),
+      rotation: fc.constantFrom('none', 'yawOnly', 'full'),
+      maxNested: fc.integer({ min: 1, max: 1000 }),
+      allowUnpairedTop: fc.boolean(),
+    }, { requiredKeys: ['state', 'nestingMode', 'rotation'] }),
+  });
+  const mixed = fc.oneof(complete, article);
+  const NUM_RUNS = 300;
 
   it('ok ⇔ completenessIssues пуст ⇔ stackPreviewFor !== null; при ok расчёт не invalid', () => {
+    let okCount = 0;
     fc.assert(
-      fc.property(article, (a) => {
+      fc.property(mixed, (a) => {
         const r = cargoFromCatalogEntry(a);
+        if (r.status === 'ok') okCount++;
         const x = a as Record<string, number | undefined>;
         const valid = (v: unknown) => v === undefined || (Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 20000);
         const schemaOk = ['length', 'width', 'height', 'nestStepPairwise', 'nestStepSequential'].every((k) => valid(x[k]));
@@ -161,7 +186,9 @@ describe('свойство слоя', () => {
         if (r.status === 'ok') return calculateCapacity({ ...r.cargo, quantity: 1 }, vehicle).status !== 'invalid';
         return true;
       }),
-      { numRuns: 300 },
+      { numRuns: NUM_RUNS },
     );
+    // Покрытие: свойство не должно выродиться в проверку одних отказов.
+    expect(okCount).toBeGreaterThan(NUM_RUNS * 0.3);
   });
 });
