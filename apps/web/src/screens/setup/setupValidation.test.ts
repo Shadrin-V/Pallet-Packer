@@ -197,6 +197,11 @@ describe('allMessages — коды движка рядом с локальным
     expect(ms.filter((m) => m.level === 'error').map((m) => m.code)).toEqual(['setup.msg.stepInvalid']);
   });
 
+  it('нецелый шаг вложения 150.5 → ошибка строки stepInvalid (решение 4)', () => {
+    const ms = allMessages([order([pos({ state: 'verschachtelt', height: 1000, nestStepPairwise: 150.5 })])], vehicle);
+    expect(ms.filter((m) => m.level === 'error').map((m) => m.code)).toEqual(['setup.msg.stepInvalid']);
+  });
+
   it('длина отсека 0 → безадресный ERR_INVALID_COMPARTMENTS', () => {
     const broken: Vehicle = { ...train, compartments: [{ id: 'tractor', x: 0, length: 0 }, { id: 'trailer', x: 8900, length: 7700 }] };
     const m = allMessages([order([pos()])], broken).find((x) => x.code === 'ERR_INVALID_COMPARTMENTS');

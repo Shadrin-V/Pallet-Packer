@@ -1,38 +1,23 @@
 // Состояние экрана «Настройка» без DOM (LKWkalk-5nb): типы, умолчания, персистентность, сборка
 // CargoType. Извлечено из SetupScreen.tsx дословно — поведение не менялось.
-import type { CargoType, NestingMode, NestingState, RotationRule, ForkAccess, ForkAxis, Vehicle } from '@shadrin-v/engine';
+import type { CargoType, Vehicle } from '@shadrin-v/engine';
 import type { ArticleErpField, ArticleRules, OrderZone, UnplaceableReason } from '@shadrin-v/contracts';
 import type { ArticleSuggestion } from '../components/ArticleCombobox';
 import { readStored, writeStored } from '../../lib/draftStorage';
+import { POSITION_RULE_DEFAULTS, numOr0, toCargo, type CargoFields, type Num } from '../../cargo/cargoRules';
+
+export {
+  activeStep, dimsComplete, numOr0, toCargo, type Num,
+} from '../../cargo/cargoRules';
 
 // ---- state model ----------------------------------------------------------
-export type Num = number | '';
-
 /** Which fields ERPNext supplied for the bound article, per ADR 022 provenance — never inferred
  *  from "value present", only from `ArticleSuggestion.erpFields`. Dimensions read-only when locked
  *  here; `name` is not wired to `readOnly` (Task 4) — the field doubles as the combobox's search
  *  input, so typing must stay possible even when the name is ERP-owned. */
 export type LockedFields = Partial<Record<ArticleErpField, true>>;
 
-export interface PositionState {
-  id: string;
-  name: string;
-  length: Num;
-  width: Num;
-  height: Num;
-  quantity: Num;
-  state: NestingState;
-  rotation: RotationRule;
-  forkAccess?: ForkAccess; // forklift access (ADR 018); undefined = all4
-  forkAxis?: ForkAxis; // fork-entry axis for a two-sided pallet; default 'length'
-  /** Constructive nesting increments (spec Q6): pairwise = top deck board thickness, sequential =
-   *  the one-into-one increment. Both are physical properties, both come from the article. */
-  nestStepPairwise: Num;
-  nestStepSequential: Num;
-  nestingMode: NestingMode;
-  maxNested: Num; // nesting cap
-  allowUnpairedTop: boolean; // pairwise only
-  maxTiers: Num; // stacking cap
+export interface PositionState extends CargoFields {
   /** Catalogue article this row is bound to; undefined = free text, not saved anywhere. */
   articleCode?: string;
   /** Constructive fields ERPNext already filled — read-only in the form (spec Q5). */
@@ -139,15 +124,7 @@ export const emptyPosition = (): PositionState => ({
   width: '',
   height: '',
   quantity: 1,
-  state: 'entschachtelt',
-  rotation: 'yawOnly',
-  forkAxis: 'length',
-  nestStepPairwise: '',
-  nestStepSequential: '',
-  nestingMode: 'pairwise',
-  maxNested: '',
-  allowUnpairedTop: false,
-  maxTiers: '',
+  ...POSITION_RULE_DEFAULTS,
 });
 
 /** `colorIndex` defaults to `n - 1` (1-based n → 0-based palette slot) for the single-order
@@ -301,16 +278,6 @@ export function nextColorIndex(os: OrderState[]): number {
   return slot;
 }
 
-export const numOr0 = (v: Num): number => (v === '' ? 0 : v);
-
-export const dimsComplete = (p: PositionState): boolean =>
-  numOr0(p.length) > 0 && numOr0(p.width) > 0 && numOr0(p.height) > 0;
-
-/** The increment that belongs to the position's current nesting mode. */
-export function activeStep(p: PositionState): Num {
-  return p.nestingMode === 'pairwise' ? p.nestStepPairwise : p.nestStepSequential;
-}
-
 /** Which PositionState field the single on-screen step input writes to. */
 export function activeStepField(p: PositionState): 'nestStepPairwise' | 'nestStepSequential' {
   return p.nestingMode === 'pairwise' ? 'nestStepPairwise' : 'nestStepSequential';
@@ -320,36 +287,6 @@ export function activeStepField(p: PositionState): 'nestStepPairwise' | 'nestSte
  *  same as Setup regardless of list order (QA #2). */
 export const buildOrderColors = (os: OrderState[]): Record<string, number> =>
   Object.fromEntries(os.map((o) => [o.orderId, o.colorIndex]));
-
-/** Build the engine CargoType for a position (used for both preview and the final Load). */
-export function toCargo(p: PositionState, orderId: string): CargoType {
-  const step = numOr0(activeStep(p));
-  const nestable = p.state === 'verschachtelt' && step > 0;
-  return {
-    id: p.id,
-    name: p.name || p.id,
-    length: numOr0(p.length),
-    width: numOr0(p.width),
-    height: numOr0(p.height),
-    quantity: numOr0(p.quantity),
-    rotation: p.rotation,
-    ...(p.forkAccess === 'twoSides'
-      ? { forkAccess: 'twoSides' as const, forkAxis: p.forkAxis ?? 'length' }
-      : {}),
-    stacking: { stackable: true, ...(numOr0(p.maxTiers) > 0 ? { maxTiers: numOr0(p.maxTiers) } : {}) },
-    nesting: nestable
-      ? {
-          nestable: true,
-          stepHeight: step,
-          nestingMode: p.nestingMode,
-          ...(numOr0(p.maxNested) > 0 ? { maxNested: numOr0(p.maxNested) } : {}),
-          ...(p.nestingMode === 'pairwise' ? { allowUnpairedTop: p.allowUnpairedTop } : {}),
-        }
-      : { nestable: false },
-    state: p.state,
-    orderId,
-  };
-}
 
 /** Адрес строки заявки: ключ заказа + id позиции — ровно то, чем экран выбирает строку
  *  (`Selection`). Живёт здесь, а не в setupValidation: адрес рождается вместе с грузом. */

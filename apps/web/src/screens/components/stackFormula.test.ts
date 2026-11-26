@@ -36,5 +36,6 @@ describe('stepInvalid', () => {
   it('verschachtelt requires a step', () => expect(stepInvalid('verschachtelt', '', 144)).toBe(true));
   it('verschachtelt rejects 0 / negative', () => expect(stepInvalid('verschachtelt', 0, 144)).toBe(true));
   it('verschachtelt rejects step > height', () => expect(stepInvalid('verschachtelt', 200, 144)).toBe(true));
+  it('verschachtelt rejects a fractional step', () => expect(stepInvalid('verschachtelt', 22.5, 144)).toBe(true));
   it('verschachtelt accepts a valid step', () => expect(stepInvalid('verschachtelt', 22, 144)).toBe(false));
 });

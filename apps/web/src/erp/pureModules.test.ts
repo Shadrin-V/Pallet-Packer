@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 // путь от cwd из другого каталога дал бы 0 файлов и ложный зелёный прогон.
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const ERP_DIR = path.join(ROOT, 'apps/web/src/erp');
+const CARGO_DIR = path.join(ROOT, 'apps/web/src/cargo');
 
 /** Все цели импорта модуля, кроме чисто типовых: static `import … from`, `export … from`, побочный `import 'x'`, динамический `import('x')`. */
 function runtimeImports(src: string): string[] {
@@ -45,5 +46,18 @@ describe('слой erp/', () => {
     for (const line of bad) expect(runtimeImports(line).some((sp) => isReact(sp) || isTsx(sp, ERP_DIR)), line).toBe(true);
     expect(runtimeImports("import type { ReactNode } from 'react';")).toEqual([]);
     expect(runtimeImports("import { formatUom } from '../lib/uomLabel';").some((sp) => isReact(sp) || isTsx(sp, ERP_DIR))).toBe(false);
+  });
+});
+
+// Замок слоя cargo/: общий чистый слой правил груза — runtime-импорты ⊆ {engine, ./cargoRules}.
+describe('слой cargo/', () => {
+  it("runtime-импорты src/cargo/*.ts только '@shadrin-v/engine' и './cargoRules'", () => {
+    const files = readdirSync(CARGO_DIR).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'));
+    expect(files).toContain('cargoRules.ts');
+    for (const f of files) {
+      for (const spec of runtimeImports(readFileSync(path.join(CARGO_DIR, f), 'utf8'))) {
+        expect(['@shadrin-v/engine', './cargoRules'], `${f} → ${spec}`).toContain(spec);
+      }
+    }
   });
 });
