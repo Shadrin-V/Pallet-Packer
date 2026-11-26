@@ -126,10 +126,11 @@ describe('cargoFromCatalogEntry: схема', () => {
 });
 
 describe('свойство слоя', () => {
-  // Нижние границы - не вкус: calculateCapacity (fill) на крошечных габаритах/шаге 1 даёт RangeError
-  // (переполнение стека) или валит воркер; это вне адаптера (см. отчёт задачи 4).
+  // Нижние границы - не вкус: engine throws RangeError on tiny cargo — erp-y6tb9.20 (длина/ширина < 300,
+  // шаг 1). Высота и шаг свободны, чтобы достигался stepInvalid (шаг > высоты).
   const num = fc.oneof(fc.integer({ min: 300, max: 3000 }), fc.constantFrom(-2, 0, 1.5, 20001), fc.constant(undefined));
-  const small = fc.oneof(fc.integer({ min: 10, max: 300 }), fc.constantFrom(-2, 0, 1.5, 20001), fc.constant(undefined));
+  const height = fc.oneof(fc.integer({ min: 20, max: 3000 }), fc.constantFrom(-2, 0, 1.5, 20001), fc.constant(undefined));
+  const small = fc.oneof(fc.integer({ min: 10, max: 3000 }), fc.constantFrom(-2, 0, 1.5, 20001), fc.constant(undefined));
   const rules = fc.record(
     {
       state: fc.constantFrom('verschachtelt', 'entschachtelt'),
@@ -144,7 +145,7 @@ describe('свойство слоя', () => {
     { requiredKeys: [] },
   );
   const article = fc.record(
-    { itemCode: fc.constant('P1'), length: num, width: num, height: num, nestStepPairwise: small, nestStepSequential: small, rules },
+    { itemCode: fc.constant('P1'), length: num, width: num, height, nestStepPairwise: small, nestStepSequential: small, rules },
     { requiredKeys: ['itemCode'] },
   ).map((o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)));
   // Полные Article: три обязательных правила, целые габариты, шаги 1..100 при высоте >= 100.
@@ -168,10 +169,12 @@ describe('свойство слоя', () => {
 
   it('ok ⇔ completenessIssues пуст ⇔ stackPreviewFor !== null; при ok расчёт не invalid', () => {
     let okCount = 0;
+    let stepInvalidCount = 0;
     fc.assert(
       fc.property(mixed, (a) => {
         const r = cargoFromCatalogEntry(a);
         if (r.status === 'ok') okCount++;
+        if (r.status === 'invalid' && r.errors.some((e) => e.code === ERR_CATALOG_NESTING_STEP_INVALID)) stepInvalidCount++;
         const x = a as Record<string, number | undefined>;
         const valid = (v: unknown) => v === undefined || (Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 20000);
         const schemaOk = ['length', 'width', 'height', 'nestStepPairwise', 'nestStepSequential'].every((k) => valid(x[k]));
@@ -190,5 +193,6 @@ describe('свойство слоя', () => {
     );
     // Покрытие: свойство не должно выродиться в проверку одних отказов.
     expect(okCount).toBeGreaterThan(NUM_RUNS * 0.3);
+    expect(stepInvalidCount).toBeGreaterThan(0);
   });
 });
