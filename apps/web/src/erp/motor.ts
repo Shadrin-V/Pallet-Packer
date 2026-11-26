@@ -12,16 +12,21 @@ import {
   maxUnitsInVehicle,
   type CapacityOptions,
 } from '@shadrin-v/engine';
+import {
+  CATALOG_ERROR_CODES,
+  ERR_INVALID_INPUT,
+  cargoFromCatalogEntry,
+  type CargoError,
+} from '../cargo/catalogCargo';
 import { VEHICLE_PRESETS, vehicleFromPreset } from '../data/presets';
 
-export { ENGINE_CONTRACT_VERSION, maxUnitsInVehicle, VEHICLE_PRESETS, vehicleFromPreset };
+export { ENGINE_CONTRACT_VERSION, ERR_INVALID_INPUT, cargoFromCatalogEntry, maxUnitsInVehicle, VEHICLE_PRESETS, vehicleFromPreset };
 export type { CapacityOptions };
 
 export const CAPACITY_API_VERSION = '1' as const;
 
-/** Facade-level error code: the engine does not know it (contract: task 5). `details.field` names the path. */
-export const ERR_INVALID_INPUT = 'ERR_INVALID_INPUT';
-export const FACADE_ERROR_CODES = [ERR_INVALID_INPUT] as const;
+/** Facade-level error codes: the engine does not know them. `ERR_INVALID_INPUT.details.field` names the path. */
+export const FACADE_ERROR_CODES = [ERR_INVALID_INPUT, ...CATALOG_ERROR_CODES] as const;
 
 export const DEFAULT_VEHICLE_PRESET_KEY: string = VEHICLE_PRESETS[0].key;
 
@@ -35,7 +40,7 @@ export const COMPARTMENT_LABELS_DE: Readonly<Record<string, string>> = Object.fr
   'vehicle.compartment.trailer': 'Anhänger',
 });
 
-export type CapacityError = { code: string; details?: unknown };
+export type CapacityError = CargoError;
 export type CapacityResult =
   | { status: 'fits'; units: number }
   | { status: 'does_not_fit'; units: 0 }

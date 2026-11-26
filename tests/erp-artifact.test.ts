@@ -11,6 +11,7 @@ import {
   ERP_MOTOR_FILE,
   FIRST_PASS_REFERENCE,
   MOTOR_EXPORTS,
+  MOTOR_SMOKE_CARGO,
   buildHerkunft,
   checkFirstPassReference,
   checkHerkunft,
@@ -26,6 +27,7 @@ import {
   serializeHerkunft,
   sha256Hex,
 } from '../apps/web/build/erpArtifact';
+import { calculateCapacity, vehicleFromPreset, VEHICLE_PRESETS } from '../apps/web/src/erp/motor';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -139,6 +141,10 @@ describe('lkw_motor.js: поверхность экспорта', () => {
     expect([...MOTOR_EXPORTS]).toEqual(['CAPACITY_API_VERSION', 'COMPARTMENT_LABELS_DE', 'DEFAULT_VEHICLE_PRESET_KEY',
       'ENGINE_CONTRACT_VERSION', 'ERR_INVALID_INPUT', 'FACADE_ERROR_CODES', 'VEHICLE_PRESETS', 'calculateCapacity',
       'maxUnitsInVehicle', 'vehicleFromPreset']);
+  });
+
+  it('MOTOR_SMOKE_CARGO помещается на пресете по умолчанию (fits)', () => {
+    expect(calculateCapacity(MOTOR_SMOKE_CARGO, vehicleFromPreset(VEHICLE_PRESETS[0])).status).toBe('fits');
   });
 
   it('годный модуль — пусто', () => {

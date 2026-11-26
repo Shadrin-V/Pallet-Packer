@@ -154,14 +154,14 @@ export const MOTOR_EXPORTS = [
 ] as const;
 
 /** Пробный груз: европаллета 1200×800×144 — в стандартный LKW помещается заведомо. */
-const MOTOR_SMOKE_CARGO = {
+export const MOTOR_SMOKE_CARGO = {
   id: 'smoke',
   name: 'EUR-Palette',
   length: 1200,
   width: 800,
   height: 144,
   rotation: 'yawOnly',
-  state: 'verschachtelt',
+  state: 'entschachtelt',
   stacking: { stackable: true },
   nesting: { nestable: false },
 } as const;

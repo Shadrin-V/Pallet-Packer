@@ -5,12 +5,14 @@ import fc from 'fast-check';
 import { calculateLayout } from '@shadrin-v/engine';
 import { t, type TranslationKey } from '@shadrin-v/i18n';
 import { describe, expect, it } from 'vitest';
+import * as motor from './motor';
 import {
   CAPACITY_API_VERSION,
   COMPARTMENT_LABELS_DE,
   DEFAULT_VEHICLE_PRESET_KEY,
   ENGINE_CONTRACT_VERSION,
   ERR_INVALID_INPUT,
+  FACADE_ERROR_CODES,
   VEHICLE_PRESETS,
   calculateCapacity,
   maxUnitsInVehicle,
@@ -213,5 +215,46 @@ describe('presets re-export', () => {
   it('the facade source imports nothing at runtime from @shadrin-v/i18n', () => {
     const src = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'motor.ts'), 'utf8');
     expect(src).not.toMatch(/^import\s+(?!type\b)[^;]*['"]@shadrin-v\/i18n['"]/m);
+  });
+});
+
+// Эталон 💡: числа сняты с ПРОДАКШН-бандла 4e3ff24 (origin/version-16 lkw_motor.js, node), не с этого кода.
+// [maxTiers:4, без maxTiers] для cargo() выше (EUR 1200×800×144, entschachtelt, yawOnly).
+const REF_4E3FF24: Record<string, [number, number]> = {
+  'lkw-standard': [136, 578],
+  'lkw-hochplane': [136, 612],
+  'lkw-mega': [136, 680],
+  'lkw-mega-niederflur': [136, 680],
+  wechselbruecke: [64, 288],
+  frigo: [132, 561],
+  'lkw-gliederzug': [144, 756],
+};
+
+describe('facade contract rev 14', () => {
+  it('lock 💡: same numbers as 4e3ff24 on every preset, with and without maxTiers:4', () => {
+    expect(VEHICLE_PRESETS.map((p) => p.key).sort()).toEqual(Object.keys(REF_4E3FF24).sort());
+    for (const p of VEHICLE_PRESETS) {
+      const v = vehicleFromPreset(p);
+      const [withTiers, without] = REF_4E3FF24[p.key];
+      expect(calculateCapacity(cargo(), v)).toEqual({ status: 'fits', units: withTiers });
+      expect(calculateCapacity(cargo({ stacking: { stackable: true } }), v)).toEqual({ status: 'fits', units: without });
+    }
+  });
+
+  it('verschachtelt / nestable:false without a step -> invalid ERR_INVALID_NESTING', () => {
+    const errs = invalidCode(cargo({ state: 'verschachtelt', nesting: { nestable: false } }), vehicle());
+    expect(errs.map((e) => e.code)).toContain('ERR_INVALID_NESTING');
+  });
+
+  it('exports exactly 11 names; error codes; version', () => {
+    expect(Object.keys(motor).sort()).toEqual([
+      'CAPACITY_API_VERSION', 'COMPARTMENT_LABELS_DE', 'DEFAULT_VEHICLE_PRESET_KEY', 'ENGINE_CONTRACT_VERSION',
+      'ERR_INVALID_INPUT', 'FACADE_ERROR_CODES', 'VEHICLE_PRESETS', 'calculateCapacity', 'cargoFromCatalogEntry',
+      'maxUnitsInVehicle', 'vehicleFromPreset',
+    ]);
+    expect([...FACADE_ERROR_CODES]).toEqual([
+      'ERR_INVALID_INPUT', 'ERR_CATALOG_RULES_MISSING', 'ERR_CATALOG_DIMENSIONS_MISSING', 'ERR_CATALOG_NESTING_STEP_INVALID',
+    ]);
+    expect(CAPACITY_API_VERSION).toBe('1');
   });
 });
