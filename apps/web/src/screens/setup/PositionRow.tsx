@@ -65,6 +65,8 @@ export function PositionRow({
   const invalid = stepInvalid(p.state, activeStep(p), p.height);
   const preview = stackPreviewFor(p, vehicle);
   const chip = ruleChip(p, preview);
+  // Макет T (б): ошибка неполных правил каталога видна и в самой строке, не только в списке сообщений.
+  const rulesIncomplete = !!p.rulesMissing?.length && !p.unplaceable;
   // Имя хинтов — своё (article.lockedHintLabel, LKWkalk-0il), не имя комбобокса: один aria-label
   // на поле ввода и кнопках делал их неразличимыми для скринридера и неоднозначными для getByRole.
   // Четыре хинта строки делят одно имя намеренно — они объясняют одну и ту же привязку.
@@ -88,6 +90,7 @@ export function PositionRow({
     // shrinking every field isn't enough.
     <div className={selected ? 'bg-sub' : ''}>
       <div className="flex min-w-0 flex-wrap items-center gap-1.5 px-4 py-2.5">
+        {rulesIncomplete && <span data-testid="rules-missing-mark" aria-hidden="true" className="text-danger">⚠</span>}
         <OrderSwatch index={index} width={12} height={26} />
         <span className="inline-flex min-w-0 flex-1 basis-64 items-center gap-1">
           <ArticleCombobox
@@ -159,6 +162,11 @@ export function PositionRow({
           confirmLabel={tt('action.confirmDelete')}
         />
       </div>
+      {rulesIncomplete && (
+        <div data-testid="rules-missing-hint" className="px-4 pb-2.5 text-caption text-danger">
+          ⓘ {tt('setup.msg.rulesMissing')}
+        </div>
+      )}
       {(hints.length > 0 || showSourceQuantity) && (
         <div className="flex flex-wrap items-center gap-2 px-4 pb-2.5 text-caption">
           {hints.length > 0 && (

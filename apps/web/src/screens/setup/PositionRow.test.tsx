@@ -156,6 +156,20 @@ describe('PositionRow — неполные правила каталога', () 
     expect(screen.getByTestId('rule-chip')).toHaveTextContent('↕ —');
   });
 
+  it('строка помечена ⚠ и несёт строку ⓘ с текстом ошибки; без отметки их нет', () => {
+    renderRow(incomplete);
+    expect(screen.getByTestId('rules-missing-mark')).toHaveTextContent('⚠');
+    expect(screen.getByTestId('rules-missing-hint')).toHaveTextContent(
+      'ⓘ Regeln aus dem Katalog unvollständig – bitte prüfen und bestätigen',
+    );
+  });
+
+  it('после подтверждения маркера и строки нет', () => {
+    renderRow({ ...incomplete, rulesMissing: undefined });
+    expect(screen.queryByTestId('rules-missing-mark')).toBeNull();
+    expect(screen.queryByTestId('rules-missing-hint')).toBeNull();
+  });
+
   it('после подтверждения: число штук 2', () => {
     renderRow({ ...incomplete, rulesMissing: undefined });
     expect(screen.getByLabelText(/pro Stapel$/)).toHaveTextContent('2');

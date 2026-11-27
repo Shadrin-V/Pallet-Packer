@@ -313,7 +313,7 @@ describe('applySuggestion: одна семантика правил (erp-y6tb9.1
   } as PositionState);
 
   it('applySuggestion снимает пометки происхождения габаритов', () => {
-    const patch = applySuggestion({ itemCode: 'A', name: 'A', length: 800, erpFields: [], origin: 'local', rules: full });
+    const patch = applySuggestion({ itemCode: 'A', name: 'A', length: 800, erpFields: [], origin: 'local' });
     expect(patch).toHaveProperty('dimsFromName', undefined);
     expect(patch).toHaveProperty('dimsFromCatalog', undefined);
   });

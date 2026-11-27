@@ -184,13 +184,8 @@ describe('SetupScreen в ERP — количество и происхожден�
   });
 
   it('габариты из каталога ERP и полные: «Maße am Artikel gespeichert»', () => {
-    // ИЗМЕНЕНО (Task 7, erp-y6tb9.19): у каталожной строки теперь есть полные правила. Строка каталога без
-    // state/nestingMode/rotation получает rulesMissing, и «Artikel aktualisieren» намеренно недоступна до
-    // подтверждения (иначе умолчания записались бы в каталог как подтверждённые). Тест проверяет путь
-    // размеров, а не этот замок; замок покрыт RulesPanel.test.tsx.
     const cat: OrderZone = { orderId: 'PUR-ORD-4', positions: [{ itemCode: 'EUR104', itemName: 'Europalette 1200x800 gebraucht', quantity: 204, uom: 'Nos',
-      lineRef: 'c1', length: 1200, width: 800, height: 144, dimensionsSource: 'catalog',
-      rules: { state: 'entschachtelt', nestingMode: 'pairwise', rotation: 'yawOnly' } }] };
+      lineRef: 'c1', length: 1200, width: 800, height: 144, dimensionsSource: 'catalog' }] };
     renderSetupErp([orderStateFromZone(cat, 0)], onCalculate);
     expect(within(screen.getByTestId('dims-hint')).getByText('Maße am Artikel gespeichert')).toBeInTheDocument();
   });
