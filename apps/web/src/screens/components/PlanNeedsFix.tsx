@@ -15,7 +15,7 @@ export function PlanNeedsFix() {
       <div className="rounded-card border border-dashed border-line-strong bg-card px-6 py-14 text-center shadow-card">
         <div className="text-label uppercase tracking-wider text-faint">{tt('ladeplan.title')}</div>
         <p className="mx-auto mt-2 max-w-md text-body text-muted">{tt('ladeplan.needsFix.hint')}</p>
-        <a href={`#${ERP_STEP_ANCHORS.setup}`} className="mt-4 inline-block text-body font-semibold underline">
+        <a href={`#${ERP_STEP_ANCHORS.setup}`} className="mt-3 inline-flex text-body font-semibold underline">
           {tt('ladeplan.needsFix.toSetup')}
         </a>
       </div>
