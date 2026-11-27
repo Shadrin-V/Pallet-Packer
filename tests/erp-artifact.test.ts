@@ -64,13 +64,14 @@ describe('lkw_motor.js: замки', () => {
       'globalThis', 'localStorage', 'sessionStorage', 'document.'];
     for (const tok of tokens) expect(findHostAccess(`const a=1;${tok}x;`)).toEqual([tok]);
     expect(findHostAccess('a=fetch (u)')).toEqual(['fetch (']);
+    expect(findHostAccess('crypto.randomUUID()')).toEqual(['crypto']);
     expect(findHostAccess('Symbol.for("react.element")')).toEqual(['react']);
     expect(findHostAccess('import*as R from"react-dom"')).toEqual(['react']);
   });
 
   it('замок «без сети и без ERP»: чистый модуль и похожие слова — пусто', () => {
     expect(findHostAccess('function f(a){return a.length*2}const prefetch=1;export{f as calculateCapacity};')).toEqual([]);
-    expect(findHostAccess('"Reaktion";"windows";"documents"')).toEqual([]);
+    expect(findHostAccess('"Reaktion";"windows";"documents";"cryptography"')).toEqual([]);
   });
 
   it('самодостаточность: import, import(), export … from — найдены; свой export {…} и похожие слова — нет', () => {
@@ -130,17 +131,26 @@ describe('lkw_motor.js: поверхность экспорта', () => {
       ERR_INVALID_INPUT: 'ERR_INVALID_INPUT',
       FACADE_ERROR_CODES: ['ERR_INVALID_INPUT'],
       VEHICLE_PRESETS: [preset],
-      calculateCapacity: () => ({ status: 'fits', units: 1 }),
+      calculateCapacity: (c: { state?: string }) =>
+        c.state === 'verschachtelt'
+          ? { status: 'invalid', errors: [{ code: 'ERR_INVALID_NESTING' }] }
+          : { status: 'fits', units: 1 },
+      cargoFromCatalogEntry: (a: { nestStepSequential?: number; length?: number }) =>
+        a.nestStepSequential !== undefined
+          ? { status: 'invalid', errors: [{ code: 'ERR_CATALOG_NESTING_STEP_INVALID' }] }
+          : a.length === undefined
+            ? { status: 'invalid', errors: [{ code: 'ERR_CATALOG_DIMENSIONS_MISSING' }] }
+            : { status: 'ok', cargo: { id: 'EUR', state: 'entschachtelt' } },
       maxUnitsInVehicle: () => 1,
       vehicleFromPreset: (p: unknown) => p,
       ...over,
     };
   };
 
-  it('имена экспорта — ровно десять имён фасада', () => {
+  it('имена экспорта — ровно одиннадцать имён фасада (erp-y6tb9.17: плюс cargoFromCatalogEntry)', () => {
     expect([...MOTOR_EXPORTS]).toEqual(['CAPACITY_API_VERSION', 'COMPARTMENT_LABELS_DE', 'DEFAULT_VEHICLE_PRESET_KEY',
       'ENGINE_CONTRACT_VERSION', 'ERR_INVALID_INPUT', 'FACADE_ERROR_CODES', 'VEHICLE_PRESETS', 'calculateCapacity',
-      'maxUnitsInVehicle', 'vehicleFromPreset']);
+      'cargoFromCatalogEntry', 'maxUnitsInVehicle', 'vehicleFromPreset']);
   });
 
   it('MOTOR_SMOKE_CARGO помещается на пресете по умолчанию (fits)', () => {
@@ -167,6 +177,22 @@ describe('lkw_motor.js: поверхность экспорта', () => {
     expect(checkMotorModule(fake(), '0.20.0')).toEqual([expect.stringContaining('ENGINE_CONTRACT_VERSION')]);
   });
 
+  it('адаптер каталога: нет, даёт ok на неполном, пропускает вложенный шаг чужого режима или ломает ok на полной записи — нарушение', () => {
+    const { cargoFromCatalogEntry: _drop, ...noAdapter } = fake();
+    expect(checkMotorModule(noAdapter, '0.19.0')).toEqual([expect.stringContaining('cargoFromCatalogEntry')]);
+    const okOnIncomplete = fake({ cargoFromCatalogEntry: () => ({ status: 'ok', cargo: { id: 'EUR', state: 'entschachtelt' } }) });
+    expect(checkMotorModule(okOnIncomplete, '0.19.0')).toEqual([expect.stringContaining('ERR_CATALOG_NESTING_STEP_INVALID')]);
+    const neverOk = fake({ cargoFromCatalogEntry: () => ({ status: 'invalid', errors: [{ code: 'ERR_CATALOG_NESTING_STEP_INVALID' }] }) });
+    expect(checkMotorModule(neverOk, '0.19.0')).toEqual([expect.stringContaining('EUR')]);
+    const throwing = fake({ cargoFromCatalogEntry: () => { throw new Error('adapter boom'); } });
+    expect(checkMotorModule(throwing, '0.19.0')).toEqual([expect.stringContaining('adapter boom')]);
+  });
+
+  it('движок: вложенный груз проходит расчёт (нет ERR_INVALID_NESTING) — нарушение', () => {
+    const lenient = fake({ calculateCapacity: () => ({ status: 'fits', units: 1 }) });
+    expect(checkMotorModule(lenient, '0.19.0')).toEqual([expect.stringContaining('ERR_INVALID_NESTING')]);
+  });
+
   it('пробный расчёт: не fits или исключение — нарушение', () => {
     expect(checkMotorModule(fake({ calculateCapacity: () => ({ status: 'does_not_fit', units: 0 }) }), '0.19.0'))
       .toEqual([expect.stringContaining('calculateCapacity')]);
@@ -176,11 +202,11 @@ describe('lkw_motor.js: поверхность экспорта', () => {
   });
 });
 
-// Первый проход (страница) — побайтово как в коммите 5d67485: второй проход его не трогает (Focus 4).
-describe('первый проход: эталон 5d67485', () => {
-  it('эталон — дословно из паспорта 5d67485, ровно три файла страницы', () => {
+// Первый проход (страница) — побайтово как в приёмке erp-y6tb9.17: второй проход его не трогает (Focus 4).
+describe('первый проход: эталон erp-y6tb9.17', () => {
+  it('эталон — дословно из приёмки erp-y6tb9.17 (css/logo — прежние, js — новый), ровно три файла страницы', () => {
     expect({ ...FIRST_PASS_REFERENCE }).toEqual({
-      'ladungsplaner.js': '64df1b8d7b839f017c971fc480d5c1da0e675452c8d5391ef705ac9d056c23ba',
+      'ladungsplaner.js': 'f309a86d4c37b526c588d76e3fd09cf028cfce5f906e4185094c5aeeee525d06',
       'ladungsplaner.css': 'f0504847444b7ff079d189002a389261e0ecacb10ca31a0d42341ce52757965f',
       'logo.svg': 'aea33712175363e97a214ba5cebba06ef79b7fc9c712aceb77e8ced10121fac2',
     });

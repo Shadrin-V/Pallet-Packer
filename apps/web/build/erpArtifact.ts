@@ -97,7 +97,7 @@ export function findDynamicCode(js: string): string[] {
  */
 export function findHostAccess(js: string): string[] {
   const re =
-    /\bfetch\s*\(|\bXMLHttpRequest|\bWebSocket|\bEventSource|\bsendBeacon|frappe|\bwindow\.|\bglobalThis|\blocalStorage|\bsessionStorage|\bdocument\.|\breact\b/gi;
+    /\bfetch\s*\(|\bXMLHttpRequest|\bWebSocket|\bEventSource|\bsendBeacon|frappe|\bwindow\.|\bglobalThis|\blocalStorage|\bsessionStorage|\bdocument\.|\bcrypto\b|\breact\b/gi;
   return [...js.matchAll(re)].map((m) => m[0]);
 }
 
@@ -149,6 +149,7 @@ export const MOTOR_EXPORTS = [
   'FACADE_ERROR_CODES',
   'VEHICLE_PRESETS',
   'calculateCapacity',
+  'cargoFromCatalogEntry',
   'maxUnitsInVehicle',
   'vehicleFromPreset',
 ] as const;
@@ -166,10 +167,25 @@ export const MOTOR_SMOKE_CARGO = {
   nesting: { nestable: false },
 } as const;
 
+/** Полная запись EUR в форме ответа ERP `Article` (с мета-ключами) для пробы адаптера каталога. */
+export const MOTOR_CATALOG_ENTRY = {
+  itemCode: 'EUR',
+  name: 'EUR-Palette',
+  length: 1200,
+  width: 800,
+  height: 144,
+  rules: { state: 'entschachtelt', nestingMode: 'pairwise', rotation: 'yawOnly' },
+  source: 'erp',
+  syncedAt: '2026-01-01T00:00:00Z',
+  updatedAt: '2026-01-01T00:00:00Z',
+  erpFields: ['length', 'width', 'height'],
+} as const;
+
 /**
  * Нарушения загруженного модуля `lkw_motor.js` (ревью задачи 2, риск a): ровно имена `MOTOR_EXPORTS`,
- * `CAPACITY_API_VERSION` — "1", `ENGINE_CONTRACT_VERSION` — как в паспорте, и пробный расчёт на пресете по
- * умолчанию даёт `fits`. Без этой проверки вытряхнутый до пустоты вход прошёл бы замки, паспорт и детерминизм.
+ * `CAPACITY_API_VERSION` — "1", `ENGINE_CONTRACT_VERSION` — как в паспорте, пробный расчёт на пресете по
+ * умолчанию даёт `fits`, адаптер каталога (erp-y6tb9.17) отвечает на три пробных записи как положено, а
+ * вложенный груз движок отвергает `ERR_INVALID_NESTING` (ADR 028). Без этой проверки вытряхнутый до пустоты вход прошёл бы замки, паспорт и детерминизм.
  */
 export function checkMotorModule(mod: Record<string, unknown>, engineContractVersion: unknown): string[] {
   const names = Object.keys(mod).sort();
@@ -191,7 +207,30 @@ export function checkMotorModule(mod: Record<string, unknown>, engineContractVer
     }
     const vehicle = (mod.vehicleFromPreset as (p: unknown) => unknown)(preset);
     const result = (mod.calculateCapacity as (c: unknown, v: unknown) => { status?: unknown })(MOTOR_SMOKE_CARGO, vehicle);
-    if (result?.status !== 'fits') problems.push(`${ERP_MOTOR_FILE}: calculateCapacity(1200×800×144, пресет по умолчанию) = ${show(result)}, ожидалось fits`);
+    if (result?.status !== 'fits') {
+      problems.push(`${ERP_MOTOR_FILE}: calculateCapacity(1200×800×144, пресет по умолчанию) = ${show(result)}, ожидалось fits`);
+      return problems;
+    }
+    const adapter = mod.cargoFromCatalogEntry as (a: unknown) => { status?: unknown; cargo?: unknown; errors?: Array<{ code?: unknown }> };
+    // (1) сценарий Codex (3): шаг только у чужого режима вложения — не ok, а ERR_CATALOG_NESTING_STEP_INVALID.
+    const foreignStep = adapter({ ...MOTOR_CATALOG_ENTRY, rules: { ...MOTOR_CATALOG_ENTRY.rules, state: 'verschachtelt' }, nestStepSequential: 14 });
+    if (foreignStep?.status !== 'invalid' || foreignStep.errors?.[0]?.code !== 'ERR_CATALOG_NESTING_STEP_INVALID') {
+      problems.push(`${ERP_MOTOR_FILE}: cargoFromCatalogEntry(вложенный, шаг чужого режима) = ${show(foreignStep)}, ожидалось ERR_CATALOG_NESTING_STEP_INVALID`);
+    }
+    // (2) полная запись EUR с мета-ключами — ok и расчёт fits.
+    const full = adapter(MOTOR_CATALOG_ENTRY);
+    if (full?.status !== 'ok') {
+      problems.push(`${ERP_MOTOR_FILE}: cargoFromCatalogEntry(полная запись EUR) = ${show(full)}, ожидалось ok`);
+    } else {
+      const r = (mod.calculateCapacity as (c: unknown, v: unknown) => { status?: unknown })(full.cargo, vehicle);
+      if (r?.status !== 'fits') problems.push(`${ERP_MOTOR_FILE}: calculateCapacity(груз из адаптера) = ${show(r)}, ожидалось fits`);
+    }
+    // (3) вложенный груз без шага — движок отвергает (инвариант ядра, ADR 028), а не считает молча.
+    const nested = (mod.calculateCapacity as (c: unknown, v: unknown) => { status?: unknown; errors?: Array<{ code?: unknown }> })(
+      { ...MOTOR_SMOKE_CARGO, state: 'verschachtelt' }, vehicle);
+    if (nested?.status !== 'invalid' || nested.errors?.[0]?.code !== 'ERR_INVALID_NESTING') {
+      problems.push(`${ERP_MOTOR_FILE}: calculateCapacity(вложенный груз без шага) = ${show(nested)}, ожидалось invalid/ERR_INVALID_NESTING`);
+    }
   } catch (e) {
     problems.push(`${ERP_MOTOR_FILE}: пробный расчёт упал: ${e instanceof Error ? e.message : String(e)}`);
   }
@@ -201,25 +240,30 @@ export function checkMotorModule(mod: Record<string, unknown>, engineContractVer
 // ---- эталон первого прохода -------------------------------------------------------------------
 
 /**
- * sha256 файлов страницы из паспорта коммита 5d67485 (последняя приёмка ERP до `lkw_motor.js`). Второй
+ * sha256 файлов страницы: эталон приёмки erp-y6tb9.17 (адаптер каталога, движок 0.20.0; css и logo — прежние
+ * из 5d67485, ladungsplaner.js — новый). Второй
  * проход сборки обязан не менять первый: эти три файла — побайтово те же. Константа, а не чтение
  * `dist-erp/HERKUNFT.json` (его перезаписывает каждая сборка). Tailwind сканирует весь `src/**`, так что
  * новый файл исходников может изменить CSS — тогда искать причину, а не менять эталон. Сменить эталон —
  * только осознанно, вместе с новой приёмкой страницы в ERP.
  */
+/** Метка приёмки страницы, чей паспорт держит `FIRST_PASS_REFERENCE`. */
+export const FIRST_PASS_LABEL = 'erp-y6tb9.17';
+
+// эталон приёмки erp-y6tb9.17; сменить — только с новой приёмкой страницы в ERP
 export const FIRST_PASS_REFERENCE: Readonly<Record<string, string>> = Object.freeze({
-  'ladungsplaner.js': '64df1b8d7b839f017c971fc480d5c1da0e675452c8d5391ef705ac9d056c23ba',
+  'ladungsplaner.js': 'f309a86d4c37b526c588d76e3fd09cf028cfce5f906e4185094c5aeeee525d06',
   'ladungsplaner.css': 'f0504847444b7ff079d189002a389261e0ecacb10ca31a0d42341ce52757965f',
   'logo.svg': 'aea33712175363e97a214ba5cebba06ef79b7fc9c712aceb77e8ced10121fac2',
 });
 
-/** Расхождения файлов страницы с эталоном 5d67485; пустой список — первый проход не изменился. */
+/** Расхождения файлов страницы с эталоном `FIRST_PASS_LABEL`; пустой список — первый проход не изменился. */
 export function checkFirstPassReference(files: ReadonlyMap<string, Uint8Array>): string[] {
   const problems: string[] = [];
   for (const [name, expected] of Object.entries(FIRST_PASS_REFERENCE)) {
     const bytes = files.get(name);
-    if (!bytes) problems.push(`${name}: нет файла (эталон 5d67485 ${expected})`);
-    else if (sha256Hex(bytes) !== expected) problems.push(`${name}: sha256 ${sha256Hex(bytes)} ≠ эталон 5d67485 ${expected}`);
+    if (!bytes) problems.push(`${name}: нет файла (эталон ${FIRST_PASS_LABEL} ${expected})`);
+    else if (sha256Hex(bytes) !== expected) problems.push(`${name}: sha256 ${sha256Hex(bytes)} ≠ эталон ${FIRST_PASS_LABEL} ${expected}`);
   }
   return problems;
 }
