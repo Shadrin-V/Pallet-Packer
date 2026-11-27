@@ -1,10 +1,12 @@
 // Состояние экрана «Настройка» без DOM (LKWkalk-5nb): типы, умолчания, персистентность, сборка
 // CargoType. Извлечено из SetupScreen.tsx дословно — поведение не менялось.
 import type { CargoType, Vehicle } from '@shadrin-v/engine';
-import type { ArticleErpField, ArticleRules, OrderZone, UnplaceableReason } from '@shadrin-v/contracts';
+import type { ArticleErpField, OrderZone, UnplaceableReason } from '@shadrin-v/contracts';
 import type { ArticleSuggestion } from '../components/ArticleCombobox';
 import { readStored, writeStored } from '../../lib/draftStorage';
-import { POSITION_RULE_DEFAULTS, numOr0, toCargo, type CargoFields, type Num } from '../../cargo/cargoRules';
+import {
+  POSITION_RULE_DEFAULTS, catalogRulesPatch, numOr0, stepsPatch, toCargo, type CargoFields, type Num,
+} from '../../cargo/cargoRules';
 
 export {
   activeStep, dimsComplete, numOr0, toCargo, type Num,
@@ -138,28 +140,6 @@ export const emptyOrder = (n: number, colorIndex: number = n - 1): OrderState =>
   positions: [emptyPosition()],
 });
 
-/** Правила упаковки и шаги вложения артикула → поля позиции. Заданное правило замещает текущее,
- *  незаданное не трогается; шаги — физика артикула: отсутствующий шаг становится пустым. Общая
- *  часть выбора подсказки (`applySuggestion`) и импорта строки заказа (`orderStateFromZone`). */
-export function rulesPatch(
-  rules: Partial<ArticleRules> | undefined,
-  steps: { nestStepPairwise?: number; nestStepSequential?: number },
-): Partial<PositionState> {
-  const r = rules ?? {};
-  return {
-    nestStepPairwise: steps.nestStepPairwise ?? '',
-    nestStepSequential: steps.nestStepSequential ?? '',
-    ...(r.state ? { state: r.state } : {}),
-    ...(r.nestingMode ? { nestingMode: r.nestingMode } : {}),
-    ...(r.rotation ? { rotation: r.rotation } : {}),
-    ...(r.forkAccess ? { forkAccess: r.forkAccess } : {}),
-    ...(r.forkAxis ? { forkAxis: r.forkAxis } : {}),
-    ...(r.maxNested !== undefined ? { maxNested: r.maxNested } : {}),
-    ...(r.maxTiers !== undefined ? { maxTiers: r.maxTiers } : {}),
-    ...(r.allowUnpairedTop !== undefined ? { allowUnpairedTop: r.allowUnpairedTop } : {}),
-  };
-}
-
 /**
  * Импортированный заказ (ERPNext Sales Order / ERP Purchase Order) → состояние экрана (LKWkalk-s17).
  *
@@ -168,8 +148,10 @@ export function rulesPatch(
  * это заполненный неверный размер, который мимо неё пройдёт. Так же ловится неполная запись
  * каталога: присланные размеры переносятся, недостающие остаются пустыми.
  *
- * Правила и шаги вложения, пришедшие со строкой (из каталога), применяются (`rulesPatch`);
- * без них — умолчания `emptyPosition()`. `quantity` — уже целое, округлённое сервером, и
+ * Строка из каталога (`dimensionsSource === 'catalog'` или есть `rules`) получает правила по общей
+ * семантике каталога (`catalogRulesPatch`): отсутствующее обязательное правило — умолчание плюс
+ * `rulesMissing`, необязательные сбрасываются. Остальные строки — умолчания `emptyPosition()` и шаги
+ * (`stepsPatch`). `quantity` — уже целое, округлённое сервером, и
  * переносится как есть; `sourceQuantity` и `uom` — только для показа. Размещаемость решает
  * исключительно `unplaceable` с сервера: такая строка получает количество 0 и пустые габариты и в
  * груз не идёт (`toCargoList`).
@@ -189,7 +171,7 @@ export function orderStateFromZone(zone: OrderZone, colorIndex: number): OrderSt
     positions: zone.positions.map((p): PositionState => {
       const base: PositionState = {
         ...emptyPosition(),
-        ...rulesPatch(p.rules, p),
+        ...(p.dimensionsSource === 'catalog' || p.rules !== undefined ? catalogRulesPatch(p.rules, p) : stepsPatch(p)),
         name: p.itemName,
         articleCode: p.itemCode,
         ...(p.lineRef !== undefined ? { lineRef: p.lineRef } : {}),
@@ -328,7 +310,9 @@ export function lockedFieldsFrom(fields: readonly ArticleErpField[]): LockedFiel
 }
 
 /** Apply a picked suggestion to a position: name, constructive fields, rules; quantity untouched.
- *  The dimensions now come from the picked article, so any origin mark of the old ones is cleared. */
+ *  The dimensions now come from the picked article, so any origin mark of the old ones is cleared.
+ *  Правила (erp-y6tb9.19): каталожный артикул перезаписывает их целиком (`catalogRulesPatch` — ничего не
+ *  наследуется от прежней строки), пресет `standard` оставляет введённые правила и сбрасывает только шаги. */
 export function applySuggestion(s: ArticleSuggestion): Partial<PositionState> {
   return {
     articleCode: s.itemCode,
@@ -336,7 +320,7 @@ export function applySuggestion(s: ArticleSuggestion): Partial<PositionState> {
     length: s.length ?? '',
     width: s.width ?? '',
     height: s.height ?? '',
-    ...rulesPatch(s.rules, s),
+    ...(s.origin === 'standard' ? stepsPatch(s) : catalogRulesPatch(s.rules, s)),
     locked: lockedFieldsFrom(s.erpFields),
     unboundFromErp: undefined,
     dimsFromName: undefined,

@@ -39,7 +39,8 @@ function builtinMatches(q: string): ArticleSuggestion[] {
   }));
 }
 
-function toSuggestion(a: Article): ArticleSuggestion {
+/** Ответ каталога → подсказка поля артикула. Экспорт — для теста эквивалентности страницы и адаптера. */
+export function toSuggestion(a: Article): ArticleSuggestion {
   return {
     itemCode: a.itemCode,
     name: a.name,

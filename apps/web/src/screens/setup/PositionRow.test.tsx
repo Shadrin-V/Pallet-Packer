@@ -143,3 +143,26 @@ describe('PositionRow', () => {
     });
   });
 });
+
+// erp-y6tb9.19 / Task 7: превью строки идёт через stackPreviewFor — без подтверждения правил числа нет.
+describe('PositionRow — неполные правила каталога', () => {
+  const incomplete: Partial<PositionState> = {
+    name: 'HAN0412', articleCode: 'HAN0412', length: 1200, width: 800, height: 1000, rulesMissing: ['state'],
+  };
+
+  it('до подтверждения: в чипе «—» вместо числа штук', () => {
+    renderRow(incomplete);
+    expect(screen.queryByLabelText(/pro Stapel$/)).toBeNull();
+    expect(screen.getByTestId('rule-chip')).toHaveTextContent('↕ —');
+  });
+
+  it('после подтверждения: число штук 2', () => {
+    renderRow({ ...incomplete, rulesMissing: undefined });
+    expect(screen.getByLabelText(/pro Stapel$/)).toHaveTextContent('2');
+  });
+
+  it('нецелый шаг вложения скрывает число штук', () => {
+    renderRow({ state: 'verschachtelt', nestingMode: 'sequential', nestStepSequential: 120.5 });
+    expect(screen.queryByLabelText(/pro Stapel$/)).toBeNull();
+  });
+});

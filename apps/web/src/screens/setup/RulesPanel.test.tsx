@@ -148,3 +148,43 @@ describe('RulesPanel — сохранение артикула не дублир
     expect(btn).toBeEnabled();
   });
 });
+
+// erp-y6tb9.19 / Task 7: каталожная позиция без обязательного правила — расчёт и превью заблокированы,
+// пока пользователь не подтвердит правила (макет T, вариант б).
+describe('RulesPanel — неполные правила каталога', () => {
+  const incomplete = (): PositionState => ({
+    ...emptyPosition(), name: 'HAN0412', articleCode: 'HAN0412', length: 1200, width: 800, height: 1000,
+    rulesMissing: ['state'],
+  });
+  const HINT = 'В каталоге у этого артикула нет хотя бы одного правила (вложение, способ или ориентация). Значения ниже — умолчания.';
+
+  it('до подтверждения: нет превью, формулы и высоты; сохранение недоступно; видны подсказка и кнопка', () => {
+    renderPanel(incomplete());
+    expect(screen.queryByTestId('stack-result')).toBeNull();
+    expect(screen.queryByText(/Формула/)).toBeNull();
+    expect(screen.getByText(HINT)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Подтвердить правила' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Обновить артикул' })).toBeDisabled();
+  });
+
+  it('после «Подтвердить правила»: превью с 2 в стопке, формула, сохранение доступно, подсказка ушла', async () => {
+    const onChange = renderPanel(incomplete());
+    await userEvent.click(screen.getByRole('button', { name: 'Подтвердить правила' }));
+    expect(onChange).toHaveBeenCalledWith({ rulesMissing: undefined });
+    expect(screen.getByTestId('stack-result')).toHaveTextContent('2');
+    expect(screen.getByText(/Формула/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Обновить артикул' })).toBeEnabled();
+    expect(screen.queryByText(HINT)).toBeNull();
+  });
+
+  it('обычная позиция без отметки: подсказки и кнопки нет', () => {
+    renderPanel({ ...incomplete(), rulesMissing: undefined });
+    expect(screen.queryByRole('button', { name: 'Подтвердить правила' })).toBeNull();
+    expect(screen.getByTestId('stack-result')).toBeInTheDocument();
+  });
+
+  it('нецелый шаг вложения скрывает превью', () => {
+    renderPanel({ ...nested(), rulesMissing: undefined, nestStepSequential: 120.5 });
+    expect(screen.queryByTestId('stack-result')).toBeNull();
+  });
+});

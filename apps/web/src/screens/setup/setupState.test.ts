@@ -3,9 +3,10 @@ import type { Vehicle } from '@shadrin-v/engine';
 import type { OrderPosition, OrderZone } from '@shadrin-v/contracts';
 import {
   SETUP_STORAGE_KEY, applySuggestion, emptyOrder, emptyPosition, isPristineDraft, loadSetup, nextColorIndex,
-  nextOrderNumber, orderStateFromZone, rulesPatch, toCargo, toCargoList, type PositionState,
+  nextOrderNumber, orderStateFromZone, toCargo, toCargoList, type PositionState,
 } from './setupState';
 import { setupMessages } from './setupValidation';
+import { POSITION_RULE_DEFAULTS } from '../../cargo/cargoRules';
 
 describe('nextOrderNumber', () => {
   it('is the highest SO-n plus one, so a deletion frees no number', () => {
@@ -295,17 +296,90 @@ describe('зона ERP → черновик: правила каталога, н
   });
 });
 
-describe('rulesPatch и applySuggestion', () => {
-  it('rulesPatch переносит заданные правила и шаги, отсутствующие шаги — пустые', () => {
-    expect(rulesPatch({ rotation: 'full', maxNested: 4 }, { nestStepPairwise: 22 })).toEqual({
-      rotation: 'full', maxNested: 4, nestStepPairwise: 22, nestStepSequential: '',
-    });
-    expect(rulesPatch(undefined, {})).toEqual({ nestStepPairwise: '', nestStepSequential: '' });
-  });
+// ЗАМЕНА теста `rulesPatch переносит заданные правила…` (erp-y6tb9.19): он закреплял старую семантику
+// «заданное замещает, незаданное НЕ трогается», то есть наследование необязательных правил от предыдущего
+// артикула (баг erp-y6tb9.19). `rulesPatch` удалён; каталожный выбор идёт через `catalogRulesPatch`
+// (полная перезапись), пресет `standard` — через `stepsPatch` (правила остаются введёнными). Блокировка не
+// ослаблена: пропущенное обязательное правило теперь даёт `rulesMissing` и ошибку в setupMessages.
+describe('applySuggestion: одна семантика правил (erp-y6tb9.19)', () => {
+  const vehicle: Vehicle = { id: 'v', name: 'LKW', length: 13600, width: 2450, height: 2450 };
+  const full = { state: 'entschachtelt', nestingMode: 'pairwise', rotation: 'yawOnly' } as const;
+  const A = () => ({
+    ...emptyPosition(),
+    ...applySuggestion({
+      itemCode: 'A', name: 'A', length: 1200, width: 800, height: 144, erpFields: [], origin: 'erp',
+      rules: { ...full, maxTiers: 2, forkAccess: 'twoSides', forkAxis: 'width', maxNested: 5, allowUnpairedTop: true },
+    }),
+  } as PositionState);
 
   it('applySuggestion снимает пометки происхождения габаритов', () => {
-    const patch = applySuggestion({ itemCode: 'A', name: 'A', length: 800, erpFields: [], origin: 'local' });
+    const patch = applySuggestion({ itemCode: 'A', name: 'A', length: 800, erpFields: [], origin: 'local', rules: full });
     expect(patch).toHaveProperty('dimsFromName', undefined);
     expect(patch).toHaveProperty('dimsFromCatalog', undefined);
+  });
+
+  it('каталожный B без необязательных правил после A: maxTiers/forkAccess/forkAxis не наследуются', () => {
+    const b = { ...A(), ...applySuggestion({ itemCode: 'B', name: 'B', length: 1200, width: 800, height: 144, erpFields: [], origin: 'erp', rules: full }) };
+    expect(b.rulesMissing).toBeUndefined();
+    const c = toCargo(b, 'PO');
+    expect(c.stacking).toEqual({ stackable: true });
+    expect(c).not.toHaveProperty('forkAccess');
+    expect(c).not.toHaveProperty('forkAxis');
+    expect(b.maxNested).toBe('');
+    expect(b.allowUnpairedTop).toBe(false);
+  });
+
+  it('пресет standard (EPAL) после A: правила A остаются, шаги пусты', () => {
+    const a = A();
+    const e = { ...a, ...applySuggestion({ name: 'EPAL 1', length: 1200, width: 800, height: 144, erpFields: [], origin: 'standard' }) };
+    for (const k of ['state', 'nestingMode', 'rotation', 'maxTiers', 'maxNested', 'forkAccess', 'forkAxis', 'allowUnpairedTop'] as const)
+      expect(e[k]).toEqual(a[k]);
+    expect(e.nestStepPairwise).toBe('');
+    expect(e.nestStepSequential).toBe('');
+    expect(e.rulesMissing).toBeUndefined();
+  });
+
+  it.each(['state', 'nestingMode', 'rotation'] as const)('каталожная запись без %s после A: rulesMissing, умолчание вместо значения A', (k) => {
+    const { [k]: _drop, ...rules } = { ...full, state: 'verschachtelt', nestingMode: 'sequential', rotation: 'full' } as Record<string, string>;
+    const a = A();
+    const b = { ...a, ...applySuggestion({ itemCode: 'B', name: 'B', length: 1200, width: 800, height: 144, erpFields: [], origin: 'erp', rules }) } as PositionState;
+    expect(b.rulesMissing).toEqual([k]);
+    expect(b[k]).toBe(POSITION_RULE_DEFAULTS[k]);
+    const ms = setupMessages([{ ...emptyOrder(1), positions: [b] }], vehicle);
+    expect(ms).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'setup.msg.rulesMissing', level: 'error' })]));
+  });
+
+  it('импорт строки заказа без state: rulesMissing и ошибка в setupMessages', () => {
+    const o = orderStateFromZone({ orderId: 'PO-1', positions: [{
+      itemCode: 'HAN', itemName: 'HAN', quantity: 1, length: 1200, width: 800, height: 1000, dimensionsSource: 'catalog',
+      rules: { nestingMode: 'pairwise', rotation: 'yawOnly' } as never,
+    }] }, 0);
+    expect(o.positions[0].rulesMissing).toEqual(['state']);
+    expect(setupMessages([o], vehicle).map((m) => m.code)).toContain('setup.msg.rulesMissing');
+  });
+
+  it('ручная позиция: умолчания, без rulesMissing', () => {
+    const p = emptyPosition();
+    expect(p.rulesMissing).toBeUndefined();
+    expect(setupMessages([{ ...emptyOrder(1), positions: [{ ...p, length: 1200, width: 800, height: 144 }] }], vehicle).map((m) => m.code))
+      .not.toContain('setup.msg.rulesMissing');
+  });
+
+  it('строка заказа не из каталога: правила emptyPosition, без rulesMissing', () => {
+    const p = orderStateFromZone({ orderId: 'PO-1', positions: [{ itemCode: 'A', itemName: 'A', quantity: 1, dimensionsSource: 'manual' }] }, 0).positions[0];
+    expect(p.rulesMissing).toBeUndefined();
+  });
+});
+
+describe('loadSetup: старый черновик не получает отметку неполноты (решение 3)', () => {
+  beforeEach(() => globalThis.localStorage?.clear());
+  it('позиции без rulesMissing с умолчаниями возвращаются как есть, ошибки rulesMissing нет', () => {
+    const vehicle: Vehicle = { id: 'v', name: 'LKW', length: 13600, width: 2450, height: 2450 };
+    const positions = [{ ...emptyPosition(), name: 'Alt', articleCode: 'X', length: 1200, width: 800, height: 144, dimsFromCatalog: true }];
+    const draft = { vehicle, orders: [{ key: 'k', orderId: 'SO-1', colorIndex: 0, positions }] };
+    globalThis.localStorage.setItem(SETUP_STORAGE_KEY, JSON.stringify(draft));
+    const loaded = loadSetup()!;
+    expect(JSON.stringify(loaded.orders[0].positions)).toBe(JSON.stringify(positions));
+    expect(setupMessages(loaded.orders, vehicle).map((m) => m.code)).not.toContain('setup.msg.rulesMissing');
   });
 });

@@ -2,9 +2,10 @@
 // Содержимое — перенос раскрывающегося блока PositionRow из SetupScreen.tsx (Task 4), плюс новая
 // секция фраз ruleSentences и formatLength вместо зашитой единицы ' mm' (LKWkalk-5gi, пункт 2).
 import { useState, type Ref } from 'react';
-import { computeStack, FORK_AXES, type NestingMode, type StackPreview, type Vehicle, type ForkAxis } from '@shadrin-v/engine';
+import { FORK_AXES, type NestingMode, type Vehicle, type ForkAxis } from '@shadrin-v/engine';
 import type { Article } from '@shadrin-v/contracts';
 import { formatLength } from '@shadrin-v/i18n';
+import { stackPreviewFor } from '../../cargo/cargoRules';
 import { StackDiagram } from '../components/StackDiagram';
 import { fillTemplate, formulaKey, formulaVars, stepInvalid } from '../components/stackFormula';
 import {
@@ -27,7 +28,6 @@ import {
   dimsComplete,
   lockedFieldsFrom,
   numOr0,
-  toCargo,
   type PositionState,
 } from './setupState';
 
@@ -98,15 +98,10 @@ export function RulesPanel({ position: p, orderId, index, vehicle, onChange, onS
   const invalid = stepInvalid(p.state, activeStep(p), p.height);
   // Finding 3: "активна при введённом артикуле и заполненных габаритах" — the save button is always
   // present in the details panel, disabled (not hidden) until both conditions hold.
-  const saveDisabled = (p.articleCode ?? p.name).trim() === '' || !dimsPresent || saving;
-  let preview: StackPreview | null = null;
-  if (dimsPresent && !invalid) {
-    try {
-      preview = computeStack(toCargo(p, 'preview'), vehicle);
-    } catch {
-      preview = null;
-    }
-  }
+  // Неподтверждённые правила каталога: сохранение записало бы умолчания в каталог как подтверждённые.
+  const rulesIncomplete = !!p.rulesMissing?.length;
+  const saveDisabled = (p.articleCode ?? p.name).trim() === '' || !dimsPresent || rulesIncomplete || saving;
+  const preview = stackPreviewFor(p, vehicle);
 
   return (
     <aside className="flex flex-col gap-3 rounded-card bg-card p-4 shadow-card">
@@ -126,6 +121,17 @@ export function RulesPanel({ position: p, orderId, index, vehicle, onChange, onS
           </button>
         )}
       </div>
+
+      {rulesIncomplete && (
+        <div role="alert" className="flex flex-col gap-2 rounded-ctl border border-warning px-3 py-2">
+          <p className="text-caption text-warning">{tt('setup.rules.incompleteHint')}</p>
+          <span>
+            <Button variant="ghost" onClick={() => onChange({ rulesMissing: undefined })}>
+              {tt('setup.rules.confirm')}
+            </Button>
+          </span>
+        </div>
+      )}
 
       {/* setup.panel.rules */}
       <div className="flex flex-wrap items-end gap-4 border-t border-dashed border-line pt-3">

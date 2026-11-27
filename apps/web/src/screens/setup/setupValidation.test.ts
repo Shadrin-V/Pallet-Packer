@@ -335,3 +335,25 @@ describe('строки из ERP: неразмещаемое и размер из
     expect(TRANSLATION_KEYS).toContain('setup.msg.dimsFromName');
   });
 });
+
+describe('rulesMissing (erp-y6tb9.19): ошибка строки, блок расчёта как у шага', () => {
+  it('отметка даёт ошибку с адресом строки; код — ключ локали', () => {
+    const o = order([pos({ rulesMissing: ['state'] })]);
+    const m = setupMessages([o], vehicle).find((x) => x.code === 'setup.msg.rulesMissing');
+    expect(m).toMatchObject({ level: 'error', where: { orderKey: 'o1', positionId: 'p1' } });
+    expect(TRANSLATION_KEYS).toContain('setup.msg.rulesMissing');
+    expect(firstError(allMessages([o], vehicle))?.code).toBe('setup.msg.rulesMissing');
+  });
+  it('порядок сообщений строки: rulesMissing, dimsMissing, stepInvalid', () => {
+    const o = order([pos({ rulesMissing: ['rotation'], height: '', state: 'verschachtelt', nestStepPairwise: '' })]);
+    expect(setupMessages([o], vehicle).filter((m) => m.level === 'error').map((m) => m.code))
+      .toEqual(['setup.msg.rulesMissing', 'setup.msg.dimsMissing', 'setup.msg.stepInvalid']);
+  });
+  it('нецелый шаг вложения — stepInvalid', () => {
+    const o = order([pos({ state: 'verschachtelt', nestStepPairwise: 150.5 })]);
+    expect(setupMessages([o], vehicle).map((m) => m.code)).toContain('setup.msg.stepInvalid');
+  });
+  it('без отметки ошибки нет', () => {
+    expect(setupMessages([order([pos()])], vehicle).map((m) => m.code)).not.toContain('setup.msg.rulesMissing');
+  });
+});

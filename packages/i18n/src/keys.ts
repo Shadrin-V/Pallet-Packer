@@ -127,6 +127,8 @@ export const TRANSLATION_KEYS = [
   'setup.panel.rules',
   'setup.panel.calc',
   'setup.panel.catalogue',
+  'setup.rules.incompleteHint',
+  'setup.rules.confirm',
   'setup.panel.empty',
   'setup.panel.close',
   // Этап 2 (§6): сводка загрузки и сообщения.
@@ -141,6 +143,7 @@ export const TRANSLATION_KEYS = [
   'setup.msg.none',
   'setup.msg.stepInvalid',
   'setup.msg.dimsMissing',
+  'setup.msg.rulesMissing',
   'setup.msg.tooTall',
   'setup.msg.volumeOver',
   'setup.msg.zeroQuantity',
