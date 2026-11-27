@@ -18,6 +18,7 @@ import { ERP_KEY_OVERRIDES } from './erp/erpLabels';
 import { SetupScreen } from './screens/SetupScreen';
 import { LadeplanScreen } from './screens/LadeplanScreen';
 import { EmptyPlan } from './screens/components/EmptyPlan';
+import { PlanNeedsFix } from './screens/components/PlanNeedsFix';
 import { readStored, removeStored, writeStored } from './lib/draftStorage';
 import { isPlanContext, type PlanContext } from './erp/planContext';
 
@@ -50,8 +51,15 @@ function loadPersistedStrategy(): { loadingMode?: LoadingMode; orderGrouping?: O
   }
 }
 
-/** Rebuild the last computed plan from the persisted Load (layout is derived, not stored). */
-function loadPersistedResult(): { load: Load; layout: Layout; orderColors?: Record<string, number>; context?: PlanContext } | null {
+type PersistedResult =
+  | { kind: 'ok'; load: Load; layout: Layout; orderColors?: Record<string, number>; context?: PlanContext }
+  /** Load разобран, но текущий движок его отвергает (напр. «verschachtelt» без шага вложения):
+   *  план не показываем, но и не удаляем — пользователя просят пересчитать. */
+  | { kind: 'needsFix' };
+
+/** Rebuild the last computed plan from the persisted Load (layout is derived, not stored).
+ *  `null` — ключа нет или в нём не JSON. */
+function loadPersistedResult(): PersistedResult | null {
   try {
     const raw = readStored(LOAD_STORAGE_KEY);
     if (!raw) return null;
@@ -60,8 +68,8 @@ function loadPersistedResult(): { load: Load; layout: Layout; orderColors?: Reco
     // Инвариант границы (p3p.16): раскладка с ошибками — не план, а отчёт о непригодном вводе.
     // Без этой строки перезагрузка возвращала молчаливый пустой лист: геометрических нарушений у
     // пустой раскладки нет, и прежняя проверка её пропускала.
-    if (layout.errors?.length) return null;
-    if (findGeometryViolations(load, layout).length > 0) return null;
+    if (layout.errors?.length) return { kind: 'needsFix' };
+    if (findGeometryViolations(load, layout).length > 0) return { kind: 'needsFix' };
     let orderColors: Record<string, number> | undefined;
     try {
       const rc = readStored(ORDER_COLORS_STORAGE_KEY);
@@ -78,7 +86,7 @@ function loadPersistedResult(): { load: Load; layout: Layout; orderColors?: Reco
     } catch {
       /* ignore */
     }
-    return { load, layout, orderColors, ...(context ? { context } : {}) };
+    return { kind: 'ok', load, layout, orderColors, ...(context ? { context } : {}) };
   } catch {
     return null;
   }
@@ -100,7 +108,10 @@ export function App() {
     transient?: boolean;
     orderColors?: Record<string, number>;
     context?: PlanContext;
-  } | null>(persisted);
+  } | null>(persisted?.kind === 'ok' ? persisted : null);
+  // Сохранённый план есть, но несовместим с текущими правилами расчёта: он остаётся в хранилище,
+  // а на месте плана — подсказка пересчитать. Сбрасывается успешным расчётом и «Сбросом».
+  const [needsFix, setNeedsFix] = useState(persisted?.kind === 'needsFix');
 
   // Стратегия расчёта живёт здесь, а не в результате: её выбирают в шапке «Настройки» — ДО
   // расчёта, когда плана ещё может не быть, и потому хранить её в плане нельзя. Место правки одно
@@ -109,10 +120,10 @@ export function App() {
   // последнего плана → умолчания контракта.
   const [persistedStrategy] = useState(loadPersistedStrategy);
   const [loadingMode, setLoadingMode] = useState<LoadingMode>(
-    persistedStrategy.loadingMode ?? persisted?.load.loadingMode ?? 'combined',
+    persistedStrategy.loadingMode ?? (persisted?.kind === 'ok' ? persisted.load.loadingMode : undefined) ?? 'combined',
   );
   const [orderGrouping, setOrderGrouping] = useState<OrderGrouping>(
-    persistedStrategy.orderGrouping ?? persisted?.load.orderGrouping ?? 'strict',
+    persistedStrategy.orderGrouping ?? (persisted?.kind === 'ok' ? persisted.load.orderGrouping : undefined) ?? 'strict',
   );
 
   /** Сохраняется только ВЫБОР пользователя в шапке — и только тронутое поле (LKWkalk-wmd).
@@ -158,7 +169,7 @@ export function App() {
         else removeStored(ORDER_COLORS_STORAGE_KEY);
         if (result.context) writeStored(PLAN_CONTEXT_STORAGE_KEY, JSON.stringify(result.context));
         else removeStored(PLAN_CONTEXT_STORAGE_KEY);
-      } else {
+      } else if (!needsFix) {
         removeStored(LOAD_STORAGE_KEY);
         removeStored(ORDER_COLORS_STORAGE_KEY);
         removeStored(PLAN_CONTEXT_STORAGE_KEY);
@@ -166,7 +177,7 @@ export function App() {
     } catch {
       /* ignore */
     }
-  }, [result]);
+  }, [result, needsFix]);
 
   /** Возвращает, принят ли результат. «Настройка» объявляет расчёт выполненным только по `true`:
    *  раньше объявление шло безусловно и врало уже при геометрическом отказе. */
@@ -191,6 +202,7 @@ export function App() {
       orderColors: opts?.orderColors ?? result?.orderColors,
       ...(opts?.context ? { context: opts.context } : {}),
     });
+    setNeedsFix(false);
     // Стратегия того, что реально посчиталось, становится текущей — иначе Demo (он пришпиливает
     // rear) оставил бы шапку «Настройки» показывать combined, хотя план перед глазами построен
     // иначе: единственный на всю страницу переключатель обязан описывать то, что на ней видно.
@@ -202,6 +214,7 @@ export function App() {
   /** «Сброс» убирает и план, и стратегию: она часть заявки, а не отдельная настройка приложения —
    *  после сброса экран обязан выглядеть как при первом открытии. */
   const onReset = () => {
+    setNeedsFix(false);
     setResult(null);
     setLoadingMode('combined');
     setOrderGrouping('strict');
@@ -222,6 +235,8 @@ export function App() {
       context={result.context}
       onManualEditsChange={setHasManualEdits}
     />
+  ) : needsFix ? (
+    <PlanNeedsFix />
   ) : (
     <EmptyPlan />
   );

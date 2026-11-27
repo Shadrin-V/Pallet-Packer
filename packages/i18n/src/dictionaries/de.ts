@@ -246,6 +246,8 @@ export const de: Dictionary = {
   'ladeplan.discardEditsConfirm':
     'Manuelle Änderungen an der Anordnung gehen beim Strategiewechsel verloren. Fortfahren?',
   'ladeplan.emptyHint': 'Aufträge ausfüllen und «Berechnen» drücken — der Ladeplan erscheint hier.',
+  'ladeplan.needsFix.hint': 'Der zuletzt berechnete Ladeplan passt nicht mehr zu den aktuellen Rechenregeln und wird deshalb nicht angezeigt. Er wird nicht gelöscht. Prüfen Sie die Positionen in der Eingabe und berechnen Sie neu.',
+  'ladeplan.needsFix.toSetup': 'Zur Eingabe',
   'ladeplan.unplacedFig': 'Nicht platziert',
   'ladeplan.compartments': 'Nach Abschnitt',
   'action.print': 'Drucken',

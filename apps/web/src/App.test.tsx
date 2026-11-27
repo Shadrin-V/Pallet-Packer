@@ -418,16 +418,17 @@ describe('предохранитель: раскладка с ошибками �
     orderGrouping: 'strict',
   };
 
-  it('сохранённый Load с ошибками не восстанавливается: план пуст, ключи плана вычищены', () => {
+  it('сохранённый Load с ошибками не показывается, но и не удаляется: подсказка пересчитать', () => {
+    const orderColors = JSON.stringify({ 'SO-1': 0 });
     localStorage.setItem('ladungsplaner.load', JSON.stringify(brokenLoad));
-    localStorage.setItem('ladungsplaner.orderColors', JSON.stringify({ 'SO-1': 0 }));
+    localStorage.setItem('ladungsplaner.orderColors', orderColors);
     localStorage.setItem('ladungsplaner.strategy', JSON.stringify({ loadingMode: 'rear' }));
     render(<App />);
-    expect(screen.getByTestId('empty-plan')).toBeInTheDocument();
-    expect(localStorage.getItem('ladungsplaner.load')).toBeNull();
-    expect(localStorage.getItem('ladungsplaner.orderColors')).toBeNull();
-    // Негодный ПЛАН выброшен, но не работа пользователя: черновик «Настройки» и выбранная стратегия
-    // к плану не относятся и обязаны пережить его отказ.
+    expect(screen.getByTestId('plan-needs-fix')).toBeInTheDocument();
+    expect(screen.queryByTestId('empty-plan')).toBeNull();
+    // Работа пользователя не теряется (Task 6): план остаётся в хранилище до пересчёта или «Сброса».
+    expect(localStorage.getItem('ladungsplaner.load')).toBe(JSON.stringify(brokenLoad));
+    expect(localStorage.getItem('ladungsplaner.orderColors')).toBe(orderColors);
     expect(localStorage.getItem('ladungsplaner.strategy')).not.toBeNull();
     expect(screen.getByRole('button', { name: 'Von hinten', pressed: true })).toBeInTheDocument();
   });

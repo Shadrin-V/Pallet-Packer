@@ -249,6 +249,8 @@ export const TRANSLATION_KEYS = [
   'ladeplan.groupGhost',
   'ladeplan.discardEditsConfirm',
   'ladeplan.emptyHint',
+  'ladeplan.needsFix.hint',
+  'ladeplan.needsFix.toSetup',
   'ladeplan.unplacedFig',
   'ladeplan.compartments',
   'action.print',

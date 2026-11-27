@@ -686,8 +686,8 @@ export function SetupScreen({
       />
       <main className="mx-auto max-w-[1120px] px-5 pb-6 sm:px-6 print:hidden">
       {importSlot?.({ addZones, draftLineRefs: lineRefs })}
-      {/* Якорь шага «Einrichten» (ERP): шаг выбора груза стоит выше в том же <main>. */}
-      {erpMode && <div id={ERP_STEP_ANCHORS.setup} className="scroll-mt-24" />}
+      {/* Якорь шага «Einrichten» (ERP) и цель ссылки «Zur Eingabe» из подсказки плана — в обеих сборках. */}
+      <div id={ERP_STEP_ANCHORS.setup} className="scroll-mt-24" />
       {/* Orders. «Демо» уехало в шапку экрана (§6) — там же, где «Сброс» и «Рассчитать».
           В ERP номера заказов приходят из ERP: ручного «+ Auftrag hinzufügen» нет (макет). */}
       {!(erpMode && pristine) && (
