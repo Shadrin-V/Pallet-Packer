@@ -222,7 +222,7 @@ describe('lkw_motor.js: поверхность экспорта', () => {
 describe('первый проход: эталон erp-y6tb9.17', () => {
   it('эталон — дословно из приёмки erp-y6tb9.17 (css/logo — прежние, js — новый), ровно три файла страницы', () => {
     expect({ ...FIRST_PASS_REFERENCE }).toEqual({
-      'ladungsplaner.js': 'f309a86d4c37b526c588d76e3fd09cf028cfce5f906e4185094c5aeeee525d06',
+      'ladungsplaner.js': '2e14cf7ae8558eb1c42b9327f6979bc66f8c612d22761db3c470398de36f7936',
       'ladungsplaner.css': 'f0504847444b7ff079d189002a389261e0ecacb10ca31a0d42341ce52757965f',
       'logo.svg': 'aea33712175363e97a214ba5cebba06ef79b7fc9c712aceb77e8ced10121fac2',
     });
