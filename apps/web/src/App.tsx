@@ -64,7 +64,14 @@ function loadPersistedResult(): PersistedResult | null {
     const raw = readStored(LOAD_STORAGE_KEY);
     if (!raw) return null;
     const load = JSON.parse(raw) as Load;
-    const layout = calculateLayout(load);
+    let layout: Layout;
+    try {
+      layout = calculateLayout(load);
+    } catch {
+      // Load — валидный JSON, но движок на нём падает: это тоже «не пересчитывается», а не «нет плана».
+      // null здесь удалил бы три ключа плана; needsFix их сохраняет.
+      return { kind: 'needsFix' };
+    }
     // Инвариант границы (p3p.16): раскладка с ошибками — не план, а отчёт о непригодном вводе.
     // Без этой строки перезагрузка возвращала молчаливый пустой лист: геометрических нарушений у
     // пустой раскладки нет, и прежняя проверка её пропускала.

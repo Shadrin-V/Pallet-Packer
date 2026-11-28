@@ -68,4 +68,17 @@ describe('несовместимый сохранённый план не уда
     expect(screen.getByTestId('empty-plan')).toBeInTheDocument();
     expect(screen.queryByTestId('plan-needs-fix')).toBeNull();
   });
+
+  it('Load парсится, но calculateLayout бросает — needsFix, три ключа плана на месте', () => {
+    // vehicle: null — валидный JSON, но движок на нём падает исключением (не errors[]).
+    const broken = JSON.stringify({ vehicle: null, cargo: [] });
+    localStorage.setItem('ladungsplaner.load', broken);
+    localStorage.setItem('ladungsplaner.orderColors', KEYS.orderColors);
+    localStorage.setItem('ladungsplaner.planContext', KEYS.planContext);
+    render(<App />);
+    expect(screen.getByTestId('plan-needs-fix')).toBeInTheDocument();
+    expect(localStorage.getItem('ladungsplaner.load')).toBe(broken);
+    expect(localStorage.getItem('ladungsplaner.orderColors')).toBe(KEYS.orderColors);
+    expect(localStorage.getItem('ladungsplaner.planContext')).toBe(KEYS.planContext);
+  });
 });
