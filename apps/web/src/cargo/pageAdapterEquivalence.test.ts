@@ -123,8 +123,8 @@ describe('страница и адаптер: одна семантика кат
       { numRuns: 300 },
     );
     // Свойство не должно вырождаться в одну ветку (замечание ревью задачи 4).
-    expect(stats.ok / stats.runs).toBeGreaterThan(0.15);
-    expect(stats.blocked / stats.runs).toBeGreaterThan(0.15);
-    console.info(`equivalence: runs=${stats.runs} ok=${stats.ok} blocked=${stats.blocked}`);
+    const counts = `runs=${stats.runs} ok=${stats.ok} blocked=${stats.blocked}`;
+    expect(stats.ok / stats.runs, counts).toBeGreaterThan(0.15);
+    expect(stats.blocked / stats.runs, counts).toBeGreaterThan(0.15);
   });
 });
