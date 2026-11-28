@@ -135,8 +135,11 @@ describe('lkw_motor.js: поверхность экспорта', () => {
         c.state === 'verschachtelt'
           ? { status: 'invalid', errors: [{ code: 'ERR_INVALID_NESTING' }] }
           : { status: 'fits', units: 1 },
-      cargoFromCatalogEntry: (a: { nestStepSequential?: number; length?: number }) =>
-        a.nestStepSequential !== undefined
+      // Focus-1 (erp-y6tb9.17, пробa 4): запись без rules.state → ERR_CATALOG_RULES_MISSING.
+      cargoFromCatalogEntry: (a: { nestStepSequential?: number; length?: number; rules?: { state?: string } }) =>
+        a.rules?.state === undefined
+          ? { status: 'invalid', errors: [{ code: 'ERR_CATALOG_RULES_MISSING' }] }
+          : a.nestStepSequential !== undefined
           ? { status: 'invalid', errors: [{ code: 'ERR_CATALOG_NESTING_STEP_INVALID' }] }
           : a.length === undefined
             ? { status: 'invalid', errors: [{ code: 'ERR_CATALOG_DIMENSIONS_MISSING' }] }
@@ -180,12 +183,25 @@ describe('lkw_motor.js: поверхность экспорта', () => {
   it('адаптер каталога: нет, даёт ok на неполном, пропускает вложенный шаг чужого режима или ломает ok на полной записи — нарушение', () => {
     const { cargoFromCatalogEntry: _drop, ...noAdapter } = fake();
     expect(checkMotorModule(noAdapter, '0.19.0')).toEqual([expect.stringContaining('cargoFromCatalogEntry')]);
-    const okOnIncomplete = fake({ cargoFromCatalogEntry: () => ({ status: 'ok', cargo: { id: 'EUR', state: 'entschachtelt' } }) });
+    // Фейки отвечают RULES_MISSING на запись без state (иначе они сработали бы и на новую пробу 4), поэтому
+    // каждый по-прежнему нарушает ровно одну пробу.
+    const missing = { status: 'invalid', errors: [{ code: 'ERR_CATALOG_RULES_MISSING' }] };
+    const okOnIncomplete = fake({ cargoFromCatalogEntry: (a: { rules?: { state?: string } }) => (a.rules?.state === undefined ? missing : { status: 'ok', cargo: { id: 'EUR', state: 'entschachtelt' } }) });
     expect(checkMotorModule(okOnIncomplete, '0.19.0')).toEqual([expect.stringContaining('ERR_CATALOG_NESTING_STEP_INVALID')]);
-    const neverOk = fake({ cargoFromCatalogEntry: () => ({ status: 'invalid', errors: [{ code: 'ERR_CATALOG_NESTING_STEP_INVALID' }] }) });
+    const neverOk = fake({ cargoFromCatalogEntry: (a: { rules?: { state?: string } }) => (a.rules?.state === undefined ? missing : { status: 'invalid', errors: [{ code: 'ERR_CATALOG_NESTING_STEP_INVALID' }] }) });
     expect(checkMotorModule(neverOk, '0.19.0')).toEqual([expect.stringContaining('EUR')]);
     const throwing = fake({ cargoFromCatalogEntry: () => { throw new Error('adapter boom'); } });
     expect(checkMotorModule(throwing, '0.19.0')).toEqual([expect.stringContaining('adapter boom')]);
+  });
+
+  it('адаптер каталога: ok на записи Focus-1 без rules.state — ровно одно нарушение (проба 4)', () => {
+    const okOnFocus1 = fake({
+      cargoFromCatalogEntry: (a: { nestStepSequential?: number }) =>
+        a.nestStepSequential !== undefined
+          ? { status: 'invalid', errors: [{ code: 'ERR_CATALOG_NESTING_STEP_INVALID' }] }
+          : { status: 'ok', cargo: { id: 'EUR', state: 'entschachtelt' } },
+    });
+    expect(checkMotorModule(okOnFocus1, '0.19.0')).toEqual([expect.stringContaining('ERR_CATALOG_RULES_MISSING')]);
   });
 
   it('движок: вложенный груз проходит расчёт (нет ERR_INVALID_NESTING) — нарушение', () => {

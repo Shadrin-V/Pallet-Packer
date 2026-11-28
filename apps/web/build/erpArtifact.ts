@@ -184,7 +184,7 @@ export const MOTOR_CATALOG_ENTRY = {
 /**
  * Нарушения загруженного модуля `lkw_motor.js` (ревью задачи 2, риск a): ровно имена `MOTOR_EXPORTS`,
  * `CAPACITY_API_VERSION` — "1", `ENGINE_CONTRACT_VERSION` — как в паспорте, пробный расчёт на пресете по
- * умолчанию даёт `fits`, адаптер каталога (erp-y6tb9.17) отвечает на три пробных записи как положено, а
+ * умолчанию даёт `fits`, адаптер каталога (erp-y6tb9.17) отвечает на четыре пробных записи как положено, а
  * вложенный груз движок отвергает `ERR_INVALID_NESTING` (ADR 028). Без этой проверки вытряхнутый до пустоты вход прошёл бы замки, паспорт и детерминизм.
  */
 export function checkMotorModule(mod: Record<string, unknown>, engineContractVersion: unknown): string[] {
@@ -231,6 +231,13 @@ export function checkMotorModule(mod: Record<string, unknown>, engineContractVer
     if (nested?.status !== 'invalid' || nested.errors?.[0]?.code !== 'ERR_INVALID_NESTING') {
       problems.push(`${ERP_MOTOR_FILE}: calculateCapacity(вложенный груз без шага) = ${show(nested)}, ожидалось invalid/ERR_INVALID_NESTING`);
     }
+    // (4) Focus-1: запись 1200×800×1000 без rules.state — адаптер отвечает ERR_CATALOG_RULES_MISSING, а не
+    // подставляет умолчание (обязательное правило каталога не угадывается).
+    const { state: _state, ...rulesNoState } = MOTOR_CATALOG_ENTRY.rules;
+    const noState = adapter({ ...MOTOR_CATALOG_ENTRY, name: 'Focus-1', itemCode: 'FOCUS-1', height: 1000, rules: rulesNoState });
+    if (noState?.status !== 'invalid' || !noState.errors?.some((e) => e?.code === 'ERR_CATALOG_RULES_MISSING')) {
+      problems.push(`${ERP_MOTOR_FILE}: cargoFromCatalogEntry(Focus-1 без rules.state) = ${show(noState)}, ожидалось ERR_CATALOG_RULES_MISSING`);
+    }
   } catch (e) {
     problems.push(`${ERP_MOTOR_FILE}: пробный расчёт упал: ${e instanceof Error ? e.message : String(e)}`);
   }
@@ -238,6 +245,9 @@ export function checkMotorModule(mod: Record<string, unknown>, engineContractVer
 }
 
 // ---- эталон первого прохода -------------------------------------------------------------------
+
+/** Метка приёмки страницы, чей паспорт держит `FIRST_PASS_REFERENCE`. */
+export const FIRST_PASS_LABEL = 'erp-y6tb9.17';
 
 /**
  * sha256 файлов страницы: эталон приёмки erp-y6tb9.17 (адаптер каталога, движок 0.20.0; css и logo — прежние
@@ -247,9 +257,6 @@ export function checkMotorModule(mod: Record<string, unknown>, engineContractVer
  * новый файл исходников может изменить CSS — тогда искать причину, а не менять эталон. Сменить эталон —
  * только осознанно, вместе с новой приёмкой страницы в ERP.
  */
-/** Метка приёмки страницы, чей паспорт держит `FIRST_PASS_REFERENCE`. */
-export const FIRST_PASS_LABEL = 'erp-y6tb9.17';
-
 // эталон приёмки erp-y6tb9.17; сменить — только с новой приёмкой страницы в ERP
 export const FIRST_PASS_REFERENCE: Readonly<Record<string, string>> = Object.freeze({
   'ladungsplaner.js': 'f309a86d4c37b526c588d76e3fd09cf028cfce5f906e4185094c5aeeee525d06',
