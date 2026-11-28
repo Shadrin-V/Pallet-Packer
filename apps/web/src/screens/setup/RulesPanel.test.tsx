@@ -167,6 +167,14 @@ describe('RulesPanel — неполные правила каталога', () =
     expect(screen.getByRole('button', { name: 'Обновить артикул' })).toBeDisabled();
   });
 
+  it('подсказка начинается с декоративного ⚠ (макет T), скрытого от скринридера', () => {
+    renderPanel(incomplete());
+    const mark = screen.getByTestId('rules-incomplete-mark');
+    expect(mark).toHaveTextContent('⚠');
+    expect(mark).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByText(HINT)).toBeInTheDocument();
+  });
+
   it('после «Подтвердить правила»: превью с 2 в стопке, формула, сохранение доступно, подсказка ушла', async () => {
     const onChange = renderPanel(incomplete());
     await userEvent.click(screen.getByRole('button', { name: 'Подтвердить правила' }));

@@ -124,7 +124,10 @@ export function RulesPanel({ position: p, orderId, index, vehicle, onChange, onS
 
       {rulesIncomplete && (
         <div role="alert" className="flex flex-col gap-2 rounded-ctl border border-warning px-3 py-2">
-          <p className="text-caption text-warning">{tt('setup.rules.incompleteHint')}</p>
+          <p className="text-caption text-warning">
+            <span data-testid="rules-incomplete-mark" aria-hidden="true">⚠</span>{' '}
+            {tt('setup.rules.incompleteHint')}
+          </p>
           <span>
             <Button variant="ghost" onClick={() => onChange({ rulesMissing: undefined })}>
               {tt('setup.rules.confirm')}
