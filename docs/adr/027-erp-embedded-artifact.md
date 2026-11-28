@@ -84,8 +84,8 @@ P1, P3, P4 — см. «Контекст» и дизайн §4 (в нём же п
 - **Четвёртый файл артефакта — `lkw_motor.js`.** Фасад ёмкости `apps/web/src/erp/motor.ts` для
   Desk-страницы ERP: один самодостаточный ES-модуль (движок, пресеты и подписи вшиты), без сети, ERP,
   глобалов хоста, DOM и React.
-- **Отдельный проход сборки.** `build:erp` = страница (`vite.erp.config.ts`, байты не меняются — эталон
-  коммита 5d67485 проверяет `verify:erp`) + фасад (`vite.erp-motor.config.ts`, `emptyOutDir: false`).
+- **Отдельный проход сборки.** `build:erp` = страница (`vite.erp.config.ts`, байты проверяет `verify:erp` по эталону
+  первого прохода; эталон 5d67485 заменён поправкой 2026-11-26 (erp-y6tb9.17), см. ниже) + фасад (`vite.erp-motor.config.ts`, `emptyOutDir: false`).
   Паспорт пишет только второй проход.
 - **Паспорт — на 4 файла:** `ladungsplaner.js`, `ladungsplaner.css`, `logo.svg`, `lkw_motor.js`. Сканеры
   §7 и замки «без сети и без ERP» и самодостаточности — в `verify:erp`.
