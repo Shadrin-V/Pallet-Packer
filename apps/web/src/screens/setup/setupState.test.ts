@@ -6,7 +6,7 @@ import {
   nextOrderNumber, orderStateFromZone, toCargo, toCargoList, type PositionState,
 } from './setupState';
 import { setupMessages } from './setupValidation';
-import { POSITION_RULE_DEFAULTS } from '../../cargo/cargoRules';
+import { POSITION_RULE_DEFAULTS, completenessIssues } from '../../cargo/cargoRules';
 
 describe('nextOrderNumber', () => {
   it('is the highest SO-n plus one, so a deletion frees no number', () => {
@@ -337,6 +337,24 @@ describe('applySuggestion: одна семантика правил (erp-y6tb9.1
     expect(e.nestStepPairwise).toBe('');
     expect(e.nestStepSequential).toBe('');
     expect(e.rulesMissing).toBeUndefined();
+  });
+
+  // erp-y6tb9.17: тест выше стартует с артикула с ПОЛНЫМИ правилами — у него `rulesMissing` и так нет,
+  // и признак, оставшийся от прежнего артикула, он не ловит. Здесь старт — каталожный артикул без `state`.
+  it('пресет standard после каталожного артикула с неполными правилами: признак снят, введённые правила остаются', () => {
+    const { state: _drop, ...partial } = full;
+    const b = { ...emptyPosition(), ...applySuggestion({ itemCode: 'B', name: 'B', length: 1200, width: 800, height: 144, erpFields: [], origin: 'erp', rules: partial }) } as PositionState;
+    expect(b.rulesMissing).toEqual(['state']);
+    expect(completenessIssues(b)).toContain('rulesMissing');
+    // Пользователь сам задал правила в строке, затем выбрал стандартную паллету в той же строке —
+    // слияние точно как в SetupScreen.patchPosition: `{ ...p, ...patch }`.
+    const typed = { ...b, rotation: 'full', maxTiers: 3, forkAccess: 'twoSides', forkAxis: 'width' } as PositionState;
+    const e = { ...typed, ...applySuggestion({ name: 'EPAL 1', length: 1200, width: 800, height: 144, erpFields: [], origin: 'standard' }) } as PositionState;
+    expect(e.rulesMissing).toBeUndefined();
+    expect(completenessIssues(e)).not.toContain('rulesMissing');
+    expect(setupMessages([{ ...emptyOrder(1), positions: [e] }], vehicle).map((m) => m.code)).not.toContain('setup.msg.rulesMissing');
+    for (const k of ['state', 'nestingMode', 'rotation', 'maxTiers', 'maxNested', 'forkAccess', 'forkAxis', 'allowUnpairedTop'] as const)
+      expect(e[k]).toEqual(typed[k]);
   });
 
   it.each(['state', 'nestingMode', 'rotation'] as const)('каталожная запись без %s после A: rulesMissing, умолчание вместо значения A', (k) => {
