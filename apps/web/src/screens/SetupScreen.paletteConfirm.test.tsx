@@ -1,0 +1,441 @@
+// «Паллета после артикула: в» (бид erp-twu1s, erp-y6tb9.17): после артикула из каталога выбрана
+// стандартная паллета (подсказка-пресет, напр. «EPAL 1») — правила прежнего артикула остаются, но строка
+// заблокирована до «Regeln bestätigen»: значок у строки, расчёт и сохранение в каталог закрыты.
+//
+// Зачем отдельный файл. Живой порядок событий — «нажатие → выбор»: каждое нажатие в поле артикула уже
+// сливает в строку патч `{ name, articleCode: undefined, … }` (PositionRow.tsx, onChange комбобокса), и к
+// моменту выбора подсказки у строки `articleCode` нет — ВСЕГДА (выбор возможен только после непустого
+// запроса). `renderRow` в PositionRow.test.tsx этот порядок не воспроизводит: он рендерит статичный проп,
+// а тесты сливают с исходной строкой только последний патч — в момент выбора у строки там ещё стоит
+// `articleCode`. Здесь каждый патч сливает по очереди настоящий экран (`SetupScreen`, `patchPosition`) в
+// хосте ERP, ввод идёт через `userEvent.type` в поле артикула → появление опции → клик. Первый тест файла
+// — самопроверка обвязки: после набора буквы и ДО выбора у строки в черновике `articleCode` уже снят.
+//
+// Утверждения — только ПОСЛЕ выбора подсказки, нажатия кнопки или сохранения. Состояние значка и блока
+// во время набора и после своего текста без выбора здесь не утверждается: это ждёт решения владельца.
+// Тесты Б1–Б14 — по таблице «Задача Б» плана palette_bestaetigen v2, плюс условия повторной проверки плана:
+// Б8б (каталожная строка совсем без правил), Б13б (старый черновик с rulesMissing), Б14 через «E» → EPAL 1,
+// один тест узкого режима (drawer). До кода часть из них красная.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { Article, ArticleErpField, ArticleInput, ArticleRules, ErpSession, OrderZone } from '@shadrin-v/contracts';
+import type { Vehicle } from '@shadrin-v/engine';
+import { LocaleProvider } from '../i18n/LocaleContext';
+import { DataProviderProvider } from '../data/DataProviderContext';
+import type { DataProvider } from '../data/DataProvider';
+import type { ErpSource } from '../data/ErpSource';
+import { HostProvider, type Host } from '../host/HostContext';
+import { SetupScreen, type SetupScreenProps } from './SetupScreen';
+import { RULES_PANEL_ID } from './setup/PositionRow';
+import {
+  SETUP_STORAGE_KEY, emptyOrder, emptyPosition, orderStateFromZone,
+  type OrderState, type PersistedSetup, type PositionState,
+} from './setup/setupState';
+import { setupMessages } from './setup/setupValidation';
+
+/** Код сообщения «правила прежнего артикула не подтверждены». Имя ключа предварительное: в типах
+ *  (`LocalMessageCode`) и словарях его ещё нет, поэтому коды сравниваются как строки. */
+const RULES_UNCONFIRMED = 'setup.msg.rulesUnconfirmed';
+const RULES_MISSING = 'setup.msg.rulesMissing';
+type BlockCode = typeof RULES_UNCONFIRMED | typeof RULES_MISSING;
+
+const SESSION: ErpSession = { user: 'tester@example.test', fullName: 'Test', language: 'de', csrfToken: 't', appVersion: '0.0.0' };
+const ERP_HOST: Host = { kind: 'erp', session: SESSION, source: {} as ErpSource };
+
+type OnCalculate = SetupScreenProps['onCalculate'];
+
+/** Каталожный артикул подсказки: имя ≠ коду (нужно мутанту «предикат сравнивает с именем»). */
+const Y: Article = {
+  itemCode: 'Y-100',
+  name: 'Gitterbox Y',
+  length: 1240,
+  width: 835,
+  height: 970,
+  rules: { state: 'entschachtelt', nestingMode: 'pairwise', rotation: 'yawOnly', maxTiers: 4 },
+  source: 'erp',
+  erpFields: ['length', 'width', 'height'],
+  updatedAt: 'x',
+};
+
+/** Каталожный артикул, у которого в каталоге правил нет вовсе (Б8б): `rules` не пришли. Контракт
+ *  требует `rules`, страница обязана пережить их отсутствие (`catalogRulesPatch(undefined, …)`). */
+const Z_NO_RULES = {
+  itemCode: 'Z-100', name: 'Gitterbox Z', length: 1240, width: 835, height: 970,
+  source: 'erp', erpFields: ['length', 'width', 'height'], updatedAt: 'x',
+} as Omit<Article, 'rules'> as Article;
+
+/** Полные каталожные правила артикула X. */
+const X_RULES: ArticleRules = { state: 'entschachtelt', nestingMode: 'pairwise', rotation: 'none', maxTiers: 3 };
+
+/** Строка рейса с артикулом X: габариты и правила из каталога. */
+const xZone = (pos: Partial<OrderZone['positions'][number]> = {}): OrderZone => ({
+  orderId: 'PUR-ORD-1',
+  positions: [{
+    itemCode: 'X-100', itemName: 'Palette X', quantity: 10, uom: 'Nos', lineRef: 'x1',
+    length: 1200, width: 800, height: 144, dimensionsSource: 'catalog', rules: X_RULES,
+    ...pos,
+  }],
+});
+
+const SAVED_ERP_FIELDS: readonly ArticleErpField[] = ['length', 'width', 'height'];
+
+let onCalculate: ReturnType<typeof vi.fn<OnCalculate>>;
+let upsertArticle: ReturnType<typeof vi.fn<(a: ArticleInput) => Promise<Article>>>;
+
+beforeEach(() => {
+  globalThis.localStorage?.clear();
+  onCalculate = vi.fn<OnCalculate>(() => true);
+  upsertArticle = vi.fn(async (a: ArticleInput): Promise<Article> => ({ ...a, source: 'erp', erpFields: SAVED_ERP_FIELDS, updatedAt: 'x' }));
+});
+
+// Узкий экран подставляется заглушкой `matchMedia`; снимается здесь, а не в теле теста (как в
+// SetupScreen.test.tsx: упавший тест не должен оставить заглушку следующим).
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+/** Настоящий экран в хосте ERP с провайдером каталога (образец — SetupScreen.erpZone.test.tsx).
+ *  Без `initialOrders` экран берёт черновик из хранилища (`loadSetup`). `catalogue` — что отдаёт поиск
+ *  каталога на любой запрос; `host: 'standalone'` — обычная сборка (без хоста ERP). */
+function renderSetupErp(
+  initialOrders: OrderState[] | undefined,
+  { catalogue = [Y], host = 'erp' }: { catalogue?: Article[]; host?: 'erp' | 'standalone' } = {},
+) {
+  const dp = { searchArticles: async () => catalogue, upsertArticle } as unknown as DataProvider;
+  const screenEl = (
+    <DataProviderProvider value={dp}>
+      <SetupScreen
+        initialOrders={initialOrders}
+        onCalculate={onCalculate}
+        loadingMode="combined"
+        orderGrouping="strict"
+        onLoadingModeChange={() => {}}
+        onOrderGroupingChange={() => {}}
+      />
+    </DataProviderProvider>
+  );
+  return render(
+    <LocaleProvider initial="de">
+      {host === 'erp' ? <HostProvider value={ERP_HOST}>{screenEl}</HostProvider> : screenEl}
+    </LocaleProvider>,
+  );
+}
+
+/** Узкий экран (ниже порога двух колонок): панель правил — drawer, а не колонка. */
+const narrow = () =>
+  vi.stubGlobal('matchMedia', (q: string) => ({
+    matches: false, media: q, addEventListener: () => {}, removeEventListener: () => {},
+  }));
+
+const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
+
+/** Черновик пишется экраном на каждое изменение (SetupScreen.tsx, эффект saveSetup). */
+const savedDraft = () => JSON.parse(globalThis.localStorage.getItem(SETUP_STORAGE_KEY)!) as PersistedSetup;
+
+/** Единственная размещаемая строка черновика — во всех сценариях, кроме Б14, она одна. */
+function draftRow(): PositionState {
+  const rows = savedDraft().orders.flatMap((o) => o.positions).filter((p) => !p.unplaceable);
+  expect(rows, 'обвязка: в черновике ровно одна размещаемая строка').toHaveLength(1);
+  return rows[0];
+}
+
+/** Коды сообщений этой строки (`setupMessages` по сохранённому черновику). */
+function rowCodes(level?: 'error' | 'warning'): string[] {
+  const d = savedDraft();
+  const id = draftRow().id;
+  return setupMessages(d.orders, d.vehicle)
+    .filter((m) => m.where?.positionId === id && (level === undefined || m.level === level))
+    .map((m) => m.code as string);
+}
+const blockCodes = () => rowCodes().filter((c) => c === RULES_UNCONFIRMED || c === RULES_MISSING);
+
+const articleInput = () => screen.getByRole('combobox', { name: 'Artikel' }) as HTMLInputElement;
+const chipEl = () => screen.getByTestId('rule-chip');
+/** Строка позиции целиком: строка полей (в ней чип) и подсказки под ней. */
+const rowEl = () => chipEl().parentElement!.parentElement!;
+const panelEl = () => document.getElementById(RULES_PANEL_ID)!;
+const saveButton = () =>
+  within(panelEl()).getByRole('button', { name: /^(Artikel in die Datenbank speichern|Artikel aktualisieren)$/ });
+
+/** Сотрудник выделяет текст поля артикула и набирает поверх: каждое нажатие — отдельный патч строки. */
+async function typeArticle(text: string) {
+  const input = articleInput();
+  await userEvent.type(input, text, { initialSelectionStart: 0, initialSelectionEnd: input.value.length });
+}
+async function pickOption(name: RegExp) {
+  await userEvent.click(await screen.findByRole('option', { name }));
+}
+/** «E» → выбор подсказки — живой порядок «нажатие → выбор». */
+async function typeAndPick(name: RegExp) {
+  await typeArticle('E');
+  await pickOption(name);
+}
+
+/** Закрыть панель строки, нажать «Berechnen» в шапке; вернуть число вызовов расчёта ДО нажатия. */
+async function pressCalculate(): Promise<number> {
+  if (chipEl().getAttribute('aria-expanded') === 'true') await userEvent.click(chipEl());
+  expect(chipEl(), 'обвязка: панель строки закрыта перед «Berechnen»').toHaveAttribute('aria-expanded', 'false');
+  const before = onCalculate.mock.calls.length;
+  await userEvent.click(screen.getAllByRole('button', { name: 'Berechnen' })[0]);
+  // «Berechnen» с ошибкой уводит фокус в поле строки следующим кадром — дождаться, чтобы он не
+  // перехватил последующий набор.
+  await nextFrame();
+  return before;
+}
+
+/** Строка заблокирована: значок, «↕ —» без числа, нет результата укладки в панели, ровно один код
+ *  блока, сохранение закрыто, «Berechnen» не считает и ведёт к строке. Панель строки должна быть открыта. */
+async function expectBlocked(code: BlockCode = RULES_UNCONFIRMED) {
+  expect(chipEl(), 'обвязка: панель открыта на этой строке').toHaveAttribute('aria-expanded', 'true');
+  expect(within(rowEl()).queryAllByTestId('rules-missing-mark'), 'блок: значок ⚠ у строки').toHaveLength(1);
+  expect(within(chipEl()).queryByText('↕ —'), 'блок: в чипе «↕ —»').not.toBeNull();
+  expect(within(chipEl()).queryByLabelText(/pro Stapel$/), 'блок: числа штук в чипе нет').toBeNull();
+  expect(within(panelEl()).queryByTestId('stack-result'), 'блок: результата укладки в панели нет').toBeNull();
+  expect(blockCodes(), 'блок: ровно один код блока у строки').toEqual([code]);
+  expect(saveButton(), 'блок: сохранение в каталог закрыто').toBeDisabled();
+  const before = await pressCalculate();
+  expect(onCalculate.mock.calls.length, 'блок: «Berechnen» не считает').toBe(before);
+  expect(chipEl(), 'блок: «Berechnen» ведёт к строке').toHaveAttribute('aria-expanded', 'true');
+}
+
+/** Строка свободна: всё обратное `expectBlocked`; «Berechnen» считает. */
+async function expectFree() {
+  expect(chipEl(), 'обвязка: панель открыта на этой строке').toHaveAttribute('aria-expanded', 'true');
+  expect(within(rowEl()).queryAllByTestId('rules-missing-mark'), 'свободна: значка ⚠ у строки нет').toHaveLength(0);
+  expect(within(chipEl()).queryByText('↕ —'), 'свободна: «↕ —» в чипе нет').toBeNull();
+  expect(within(chipEl()).queryByLabelText(/pro Stapel$/), 'свободна: число штук в чипе есть').not.toBeNull();
+  expect(within(panelEl()).queryByTestId('stack-result'), 'свободна: результат укладки в панели есть').not.toBeNull();
+  expect(blockCodes(), 'свободна: кодов блока у строки нет').toEqual([]);
+  expect(saveButton(), 'свободна: сохранение в каталог открыто').toBeEnabled();
+  const before = await pressCalculate();
+  expect(onCalculate.mock.calls.length, 'свободна: «Berechnen» считает').toBe(before + 1);
+}
+
+/** Правила строки в черновике. */
+const draftRules = () => {
+  const p = draftRow();
+  return { state: p.state, nestingMode: p.nestingMode, rotation: p.rotation, maxTiers: p.maxTiers };
+};
+
+const stapelbarField = () => within(panelEl()).getByRole('spinbutton', { name: 'Stapelbar' });
+
+describe('SetupScreen in ERP — standard pallet after a catalogue article (erp-twu1s)', () => {
+  it('harness self-check: a keystroke already unbinds the row before any suggestion is picked (live key→pick order)', async () => {
+    renderSetupErp([orderStateFromZone(xZone(), 0)]);
+    expect(draftRow().articleCode).toBe('X-100');
+    await typeArticle('E');
+    expect(articleInput()).toHaveValue('E');
+    // Подсказки на запрос «E»: и каталожный Y, и пресет EPAL 1 — выбор ещё не сделан.
+    expect(await screen.findByRole('option', { name: /Gitterbox Y/ })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /^EPAL 1/ })).toBeInTheDocument();
+    const p = draftRow();
+    expect(p.name).toBe('E');
+    expect(p.articleCode).toBeUndefined();
+  });
+
+  it('(Б1) catalogue trip row X → "E" → EPAL 1: blocked, X rules kept; editing "Stapelbar" in the panel keeps the block', async () => {
+    renderSetupErp([orderStateFromZone(xZone(), 0)]);
+    await typeAndPick(/^EPAL 1/);
+    await expectBlocked(RULES_UNCONFIRMED);
+    expect(draftRules()).toEqual({ state: X_RULES.state, nestingMode: X_RULES.nestingMode, rotation: X_RULES.rotation, maxTiers: 3 });
+    expect(stapelbarField()).toHaveValue(3);
+    await userEvent.clear(stapelbarField());
+    await userEvent.type(stapelbarField(), '4');
+    expect(draftRow().maxTiers).toBe(4);
+    await expectBlocked(RULES_UNCONFIRMED);
+  });
+
+  it('(Б2) X → "E" → catalogue article Y: free, Y rules', async () => {
+    renderSetupErp([orderStateFromZone(xZone(), 0)]);
+    await typeAndPick(/Gitterbox Y/);
+    await expectFree();
+    expect(draftRow().articleCode).toBe('Y-100');
+    expect(draftRules()).toEqual({ state: 'entschachtelt', nestingMode: 'pairwise', rotation: 'yawOnly', maxTiers: 4 });
+  });
+
+  it('(Б3) empty row → pick catalogue Y → "E" → EPAL 1: blocked (suggestion path, not import)', async () => {
+    renderSetupErp([emptyOrder(1)]);
+    await typeAndPick(/Gitterbox Y/);
+    await typeAndPick(/^EPAL 1/);
+    await expectBlocked(RULES_UNCONFIRMED);
+  });
+
+  it('(Б4) blocked → "Regeln bestätigen" → free; then "E" → EPAL 2 → still free', async () => {
+    renderSetupErp([orderStateFromZone(xZone(), 0)]);
+    await typeAndPick(/^EPAL 1/);
+    await expectBlocked(RULES_UNCONFIRMED);
+    await userEvent.click(within(panelEl()).getByRole('button', { name: 'Regeln bestätigen' }));
+    await expectFree();
+    await typeAndPick(/^EPAL 2/);
+    await expectFree();
+  });
+
+  it('(Б5) blocked → "E" → EPAL 2 without confirming: still blocked', async () => {
+    renderSetupErp([orderStateFromZone(xZone(), 0)]);
+    await typeAndPick(/^EPAL 1/);
+    await expectBlocked(RULES_UNCONFIRMED);
+    await typeAndPick(/^EPAL 2/);
+    await expectBlocked(RULES_UNCONFIRMED);
+  });
+
+  it('(Б6) empty row → "Stapelbar" = 2 by hand in the panel → "E" → EPAL 1: free, the manual value stays', async () => {
+    renderSetupErp([emptyOrder(1)]);
+    await userEvent.click(chipEl());
+    await userEvent.type(stapelbarField(), '2');
+    expect(draftRow().maxTiers).toBe(2);
+    await typeAndPick(/^EPAL 1/);
+    await expectFree();
+    expect(draftRow().maxTiers).toBe(2);
+  });
+
+  it('(Б7а) trip row without catalogue rules (dimensionsSource "manual", has itemCode) → "E" → EPAL 1: free', async () => {
+    const { rules: _none, ...noRules } = xZone({ dimensionsSource: 'manual' }).positions[0];
+    renderSetupErp([orderStateFromZone({ orderId: 'PUR-ORD-1', positions: [noRules] }, 0)]);
+    await typeAndPick(/^EPAL 1/);
+    await expectFree();
+  });
+
+  it('(Б7б) trip row with catalogue rules (dimensionsSource "manual" + rules) → "E" → EPAL 1: blocked', async () => {
+    renderSetupErp([orderStateFromZone(xZone({ dimensionsSource: 'manual' }), 0)]);
+    await typeAndPick(/^EPAL 1/);
+    await expectBlocked(RULES_UNCONFIRMED);
+  });
+
+  it('(Б8) incomplete X (rules without state) → "E" → EPAL 1: blocked with exactly rulesUnconfirmed, not rulesMissing', async () => {
+    const partial = { nestingMode: 'pairwise', rotation: 'none' } as Partial<ArticleRules> as ArticleRules;
+    renderSetupErp([orderStateFromZone(xZone({ rules: partial }), 0)]);
+    expect(draftRow().rulesMissing).toEqual(['state']);
+    await typeAndPick(/^EPAL 1/);
+    await expectBlocked(RULES_UNCONFIRMED);
+  });
+
+  it('(Б8б-1) catalogue trip row with NO rules at all (dimensionsSource "catalog", no rules) → "E" → EPAL 1: blocked with exactly rulesUnconfirmed; free after "Regeln bestätigen"', async () => {
+    const { rules: _none, ...noRules } = xZone().positions[0];
+    renderSetupErp([orderStateFromZone({ orderId: 'PUR-ORD-1', positions: [noRules] }, 0)]);
+    expect(draftRow().rulesMissing).toEqual(['state', 'nestingMode', 'rotation']);
+    await typeAndPick(/^EPAL 1/);
+    await expectBlocked(RULES_UNCONFIRMED);
+    await userEvent.click(within(panelEl()).getByRole('button', { name: 'Regeln bestätigen' }));
+    await expectFree();
+  });
+
+  it('(Б8б-2) empty row → pick catalogue article Z with NO rules → "E" → EPAL 1: blocked with exactly rulesUnconfirmed; free after "Regeln bestätigen"', async () => {
+    renderSetupErp([emptyOrder(1)], { catalogue: [Z_NO_RULES] });
+    await typeAndPick(/Gitterbox Z/);
+    expect(draftRow().articleCode).toBe('Z-100');
+    expect(draftRow().rulesMissing).toEqual(['state', 'nestingMode', 'rotation']);
+    await typeAndPick(/^EPAL 1/);
+    await expectBlocked(RULES_UNCONFIRMED);
+    await userEvent.click(within(panelEl()).getByRole('button', { name: 'Regeln bestätigen' }));
+    await expectFree();
+  });
+
+  it('(Б9) nested X (verschachtelt, steps) → "E" → EPAL 1: blocked; row errors in order [rulesUnconfirmed, stepInvalid]', async () => {
+    renderSetupErp([orderStateFromZone(xZone({
+      rules: { state: 'verschachtelt', nestingMode: 'pairwise', rotation: 'yawOnly' }, nestStepPairwise: 22,
+    }), 0)]);
+    await typeAndPick(/^EPAL 1/);
+    await expectBlocked(RULES_UNCONFIRMED);
+    expect(rowCodes('error')).toEqual([RULES_UNCONFIRMED, 'setup.msg.stepInvalid']);
+  });
+
+  it('(Б10) incomplete X → state set by hand in the panel → "E" → EPAL 1: blocked, the manual state stays', async () => {
+    const partial = { nestingMode: 'pairwise', rotation: 'none' } as Partial<ArticleRules> as ArticleRules;
+    renderSetupErp([orderStateFromZone(xZone({ rules: partial }), 0)]);
+    await userEvent.click(chipEl());
+    await userEvent.click(within(within(panelEl()).getByRole('group', { name: 'Verschachtelung' })).getByRole('button', { name: 'Ver' }));
+    expect(draftRow().state).toBe('verschachtelt');
+    await typeAndPick(/^EPAL 1/);
+    await expectBlocked(RULES_UNCONFIRMED);
+    expect(draftRow().state).toBe('verschachtelt');
+  });
+
+  it('(Б11) blocked → "Regeln bestätigen" → save to catalogue: free and bound; then "E" → EPAL 2: blocked again', async () => {
+    renderSetupErp([orderStateFromZone(xZone(), 0)]);
+    await typeAndPick(/^EPAL 1/);
+    await expectBlocked(RULES_UNCONFIRMED);
+    await userEvent.click(within(panelEl()).getByRole('button', { name: 'Regeln bestätigen' }));
+    await userEvent.click(saveButton());
+    expect(await within(panelEl()).findByRole('button', { name: 'Artikel aktualisieren' })).toBeInTheDocument();
+    expect(upsertArticle).toHaveBeenCalledTimes(1);
+    expect(draftRow().articleCode).toBe('EPAL 1');
+    await expectFree();
+    await typeAndPick(/^EPAL 2/);
+    await expectBlocked(RULES_UNCONFIRMED);
+  });
+
+  it('(Б12) save-to-catalogue lock: disabled after EPAL 1 until "Regeln bestätigen", enabled after it', async () => {
+    renderSetupErp([orderStateFromZone(xZone(), 0)]);
+    await typeAndPick(/^EPAL 1/);
+    expect(saveButton(), 'сохранение закрыто до «Regeln bestätigen»').toBeDisabled();
+    await userEvent.click(within(panelEl()).getByRole('button', { name: 'Regeln bestätigen' }));
+    expect(saveButton(), 'после «Regeln bestätigen» сохранение открыто').toBeEnabled();
+  });
+
+  it('(Б13) KNOWN GAP, deliberate (Г4): an old draft bound to article X but saved without rulesFrom → "E" → EPAL 1 gives NO block', async () => {
+    const vehicle: Vehicle = { id: 'v', name: 'LKW', length: 13600, width: 2450, height: 2450 };
+    const positions = [{
+      ...emptyPosition(), name: 'Alt', articleCode: 'X', length: 1200, width: 800, height: 144, quantity: 10, maxTiers: 3,
+      dimsFromCatalog: true as const,
+    }];
+    const draft: PersistedSetup = { vehicle, orders: [{ key: 'k', orderId: 'SO-1', colorIndex: 0, positions }] };
+    globalThis.localStorage.setItem(SETUP_STORAGE_KEY, JSON.stringify(draft));
+    renderSetupErp(undefined);
+    expect(articleInput()).toHaveValue('Alt');
+    await typeAndPick(/^EPAL 1/);
+    await expectFree();
+  });
+
+  it('(Б13б) KNOWN GAP, deliberate, same as today: an old draft bound to X with rulesMissing but without rulesFrom → "E" → EPAL 1 gives NO block', async () => {
+    const vehicle: Vehicle = { id: 'v', name: 'LKW', length: 13600, width: 2450, height: 2450 };
+    const positions = [{
+      ...emptyPosition(), name: 'Alt', articleCode: 'X', length: 1200, width: 800, height: 144, quantity: 10,
+      rulesMissing: ['state' as const], dimsFromCatalog: true as const,
+    }];
+    const draft: PersistedSetup = { vehicle, orders: [{ key: 'k', orderId: 'SO-1', colorIndex: 0, positions }] };
+    globalThis.localStorage.setItem(SETUP_STORAGE_KEY, JSON.stringify(draft));
+    renderSetupErp(undefined);
+    expect(draftRow().rulesMissing).toEqual(['state']);
+    await typeAndPick(/^EPAL 1/);
+    await expectFree();
+  });
+
+  // В сборке для ERP неразмещаемая строка строкой не рисуется (свой список, поля артикула нет); набрать
+  // в ней можно только в обычной сборке, где такой заказ — обычная карточка (SetupScreen.erpZone.test.tsx,
+  // «обычная сборка: такой заказ рисуется карточкой»). Там и проверяется: неразмещаемая строка с
+  // каталожными правилами после «E» → EPAL 1 значка и кода блока не получает.
+  it('(Б14) unplaceable trip row with catalogue rules → "E" → EPAL 1: no mark, no block message', async () => {
+    renderSetupErp([orderStateFromZone(xZone({
+      quantity: 0, sourceQuantity: 3.5, uom: 'Cubic Meter', unplaceable: 'ERR_LINE_UNIT_NOT_PIECES',
+    }), 0)], { host: 'standalone' });
+    await typeAndPick(/^EPAL 1/);
+    const d = savedDraft();
+    const u = d.orders[0].positions[0];
+    expect(u.unplaceable, 'обвязка: строка неразмещаемая').toBe('ERR_LINE_UNIT_NOT_PIECES');
+    expect(u.name, 'обвязка: паллета выбрана в этой строке').toBe('EPAL 1');
+    expect(within(rowEl()).queryAllByTestId('rules-missing-mark'), 'значка ⚠ у строки нет').toHaveLength(0);
+    const codes = setupMessages(d.orders, d.vehicle)
+      .filter((m) => m.where?.positionId === u.id)
+      .map((m) => m.code as string);
+    expect(codes.filter((c) => c === RULES_UNCONFIRMED || c === RULES_MISSING), 'кода блока нет').toEqual([]);
+  });
+
+  it('(narrow) drawer layout: X → "E" → EPAL 1 → blocked; "Regeln bestätigen" is reachable in the drawer and frees the row', async () => {
+    narrow();
+    renderSetupErp([orderStateFromZone(xZone(), 0)]);
+    await typeAndPick(/^EPAL 1/);
+    // Выбор подсказки сам открывает панель строки (PositionRow.tsx, onPick → onSelect): в узком режиме — drawer.
+    const drawer = screen.getByRole('dialog', { name: 'Regeln' });
+    expect(within(rowEl()).queryAllByTestId('rules-missing-mark'), 'блок: значок ⚠ у строки').toHaveLength(1);
+    expect(blockCodes(), 'блок: ровно один код блока у строки').toEqual([RULES_UNCONFIRMED]);
+    expect(within(drawer).queryByTestId('stack-result'), 'блок: результата укладки в панели нет').toBeNull();
+    expect(saveButton(), 'блок: сохранение в каталог закрыто').toBeDisabled();
+    const confirm = within(drawer).queryByRole('button', { name: 'Regeln bestätigen' });
+    expect(confirm, 'кнопка «Regeln bestätigen» достижима в drawer').not.toBeNull();
+    await userEvent.click(confirm!);
+    expect(within(rowEl()).queryAllByTestId('rules-missing-mark'), 'после кнопки значка нет').toHaveLength(0);
+    expect(blockCodes(), 'после кнопки кодов блока нет').toEqual([]);
+    expect(saveButton(), 'после кнопки сохранение открыто').toBeEnabled();
+  });
+});
