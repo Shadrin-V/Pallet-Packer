@@ -427,6 +427,23 @@ describe('applySuggestion: одна семантика правил (erp-y6tb9.1
     expect(completenessIssues(e)).toContain('stepInvalid');
     expect(codes(e)).toContain('setup.msg.stepInvalid');
   });
+
+  // Пресет без ручных правок снимает признак, и в расчёт идёт умолчание недостававшего правила.
+  // временное решение, вопрос владельцу; гейт развилки 06.12
+  it.each([
+    ['только state', { nestingMode: 'sequential', rotation: 'full' }, ['state']],
+    ['только nestingMode', { state: 'entschachtelt', rotation: 'full' }, ['nestingMode']],
+    ['только rotation', { state: 'entschachtelt', nestingMode: 'sequential' }, ['rotation']],
+    ['всех трёх', {}, ['state', 'nestingMode', 'rotation']],
+    ['rules = undefined', undefined, ['state', 'nestingMode', 'rotation']],
+  ] as const)('стандартная паллета после каталожного артикула без %s, без ручных правок: признак снят, правило = умолчание', (_l, rules, missing) => {
+    const b = { ...emptyPosition(), ...applySuggestion({ itemCode: 'B', name: 'B', length: 1200, width: 800, height: 144, erpFields: [], origin: 'erp', rules }) } as PositionState;
+    expect(b.rulesMissing).toEqual(missing);
+    const e = { ...b, ...applySuggestion({ name: 'EPAL 1', length: 1200, width: 800, height: 144, erpFields: [], origin: 'standard' }) } as PositionState;
+    expect(e.rulesMissing).toBeUndefined();
+    expect(codes(e)).not.toContain('setup.msg.rulesMissing');
+    for (const k of missing) expect(e[k]).toBe(POSITION_RULE_DEFAULTS[k]);
+  });
 });
 
 describe('loadSetup: старый черновик не получает отметку неполноты (решение 3)', () => {

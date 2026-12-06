@@ -7,7 +7,8 @@ import { LocaleProvider } from '../../i18n/LocaleContext';
 import { HostProvider, type Host } from '../../host/HostContext';
 import type { ErpSource } from '../../data/ErpSource';
 import { PositionRow } from './PositionRow';
-import { emptyPosition, type PositionState } from './setupState';
+import { emptyOrder, emptyPosition, type PositionState } from './setupState';
+import { setupMessages } from './setupValidation';
 
 const vehicle: Vehicle = { id: 'v', name: 'v', length: 13620, width: 2480, height: 2700 };
 
@@ -173,6 +174,34 @@ describe('PositionRow — неполные правила каталога', () 
   it('после подтверждения: число штук 2', () => {
     renderRow({ ...incomplete, rulesMissing: undefined });
     expect(screen.getByLabelText(/pro Stapel$/)).toHaveTextContent('2');
+  });
+
+  // Патч строит сама строка (поле артикула), поэтому тест — компонентный: патч из onChange сливается
+  // со строкой так же, как в SetupScreen (`{ ...p, ...patch }`), и проверяется общим слоем setupMessages.
+  const row = (): PositionState => ({ ...emptyPosition(), ...incomplete } as PositionState);
+  const codes = (p: PositionState) => setupMessages([{ ...emptyOrder(1), positions: [p] }], vehicle).map((m) => m.code);
+
+  it('свой текст в поле артикула после неполного каталожного: rulesMissing остаётся (осознанное расхождение с пресетом до ответа владельца, бид erp-twu1s)', async () => {
+    const before = row();
+    const { onChange } = renderRow(before);
+    await userEvent.type(screen.getByRole('combobox', { name: 'Artikel' }), 'X');
+    const patch = onChange.mock.lastCall![0] as Partial<PositionState>;
+    expect(patch.name).toBe('HAN0412X');
+    const after = { ...before, ...patch };
+    expect(after.rulesMissing).toEqual(['state']);
+    expect(codes(after)).toContain('setup.msg.rulesMissing');
+  });
+
+  it('выбор стандартной паллеты в поле артикула строки с неполными правилами: признак снят (замок проводки onPick, erp-y6tb9.17)', async () => {
+    const before = { ...row(), name: '' };
+    const { onChange } = renderRow(before);
+    await userEvent.type(screen.getByRole('combobox', { name: 'Artikel' }), 'E');
+    await userEvent.click(await screen.findByRole('option', { name: /EPAL 1/ }));
+    const patch = onChange.mock.lastCall![0] as Partial<PositionState>;
+    expect(patch.name).toBe('EPAL 1');
+    const after = { ...before, ...patch };
+    expect(after.rulesMissing).toBeUndefined();
+    expect(codes(after)).not.toContain('setup.msg.rulesMissing');
   });
 
   it('нецелый шаг вложения скрывает число штук', () => {
