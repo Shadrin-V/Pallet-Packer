@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import type { Vehicle } from '@shadrin-v/engine';
 import { LocaleProvider } from '../../i18n/LocaleContext';
 import { RulesPanel, type RulesPanelProps } from './RulesPanel';
+import type { Article } from '@shadrin-v/contracts';
 import { emptyPosition, type PositionState } from './setupState';
 import type { SetupMessage } from './setupValidation';
 
@@ -194,5 +195,37 @@ describe('RulesPanel — неполные правила каталога', () =
   it('нецелый шаг вложения скрывает превью', () => {
     renderPanel({ ...nested(), rulesMissing: undefined, nestStepSequential: 120.5 });
     expect(screen.queryByTestId('stack-result')).toBeNull();
+  });
+});
+
+// erp-twu1s (план palette v3, задача Г): «Regeln bestätigen» снимает и `rulesMissing`, и `rulesFrom` (правила
+// приняты человеком — больше не «правила прежнего артикула»); привязка после сохранения ставит
+// `rulesFrom = saved.itemCode` (строка теперь несёт правила этой записи каталога). Точные проверки: обычное
+// `toHaveBeenCalledWith` не отличает отсутствующий ключ от ключа со значением undefined.
+describe('RulesPanel — rulesFrom: confirm clears it, save-binding sets it (erp-twu1s)', () => {
+  const carried = (): PositionState => ({
+    ...emptyPosition(), name: 'EPAL 1', length: 1200, width: 800, height: 144,
+    rulesMissing: ['state'], rulesFrom: 'X-100',
+  });
+
+  it('«Подтвердить правила» шлёт ровно один патч с обоими ключами: rulesMissing и rulesFrom снимаются', async () => {
+    const onChange = renderPanel(carried());
+    await userEvent.click(screen.getByRole('button', { name: 'Подтвердить правила' }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange.mock.lastCall![0]).toStrictEqual({ rulesMissing: undefined, rulesFrom: undefined });
+  });
+
+  it('после успешного сохранения патч привязки содержит rulesFrom = saved.itemCode', async () => {
+    const saved: Article = {
+      itemCode: 'NEU-1', name: 'EPAL 1', length: 1200, width: 800, height: 144,
+      rules: { state: 'entschachtelt', nestingMode: 'pairwise', rotation: 'yawOnly' },
+      source: 'local', erpFields: [], updatedAt: 'x',
+    };
+    const onChange = renderPanel({ ...carried(), rulesMissing: undefined, rulesFrom: undefined }, vi.fn(), {
+      onSaveArticle: async () => saved,
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить артикул в базу' }));
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ articleCode: 'NEU-1' })));
+    expect(onChange.mock.lastCall![0]).toHaveProperty('rulesFrom', 'NEU-1');
   });
 });
