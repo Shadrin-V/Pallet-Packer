@@ -35,7 +35,7 @@ import { allMessages, firstError, missingDims, setupSummary, type SetupMessageWh
 import {
   activeStep, applySuggestion, buildOrderColors, dimsComplete, emptyOrder,
   emptyPosition, isPristineDraft, loadSetup, lockedFieldsFrom, nextColorIndex, nextOrderNumber, numOr0,
-  orderStateFromZone, saveSetup, SETUP_STORAGE_KEY, toCargo, toCargoList,
+  orderStateFromZone, rulesBlock, saveSetup, SETUP_STORAGE_KEY, toCargo, toCargoList,
   type LockedFields, type OrderState, type PositionState, type TripRef,
 } from './setup/setupState';
 
@@ -525,6 +525,9 @@ export function SetupScreen({
   // "update" (Finding 1).
   const saveArticle = async (p: PositionState): Promise<Article | undefined> => {
     if (!dp) return undefined;
+    // Замок сохранения — и на границе записи в ERP, не только в `disabled` кнопки (П-5, erp-twu1s): под
+    // блоком правил строки обработчик ничего не шлёт.
+    if (rulesBlock(p) !== null) return undefined;
     const itemCode = (p.articleCode ?? p.name).trim();
     if (!itemCode || !dimsComplete(p)) return undefined;
     return dp.upsertArticle({

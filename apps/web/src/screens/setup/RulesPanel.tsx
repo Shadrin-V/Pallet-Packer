@@ -5,7 +5,6 @@ import { useState, type Ref } from 'react';
 import { FORK_AXES, type NestingMode, type Vehicle, type ForkAxis } from '@shadrin-v/engine';
 import type { Article } from '@shadrin-v/contracts';
 import { formatLength } from '@shadrin-v/i18n';
-import { stackPreviewFor } from '../../cargo/cargoRules';
 import { StackDiagram } from '../components/StackDiagram';
 import { fillTemplate, formulaKey, formulaVars, stepInvalid } from '../components/stackFormula';
 import {
@@ -28,6 +27,9 @@ import {
   dimsComplete,
   lockedFieldsFrom,
   numOr0,
+  positionPreviewFor,
+  rulesBlock,
+  rulesCarriedOver,
   type PositionState,
 } from './setupState';
 
@@ -101,9 +103,13 @@ export function RulesPanel({ position: p, orderId, index, vehicle, onChange, onS
   // Finding 3: "активна при введённом артикуле и заполненных габаритах" — the save button is always
   // present in the details panel, disabled (not hidden) until both conditions hold.
   // Неподтверждённые правила каталога: сохранение записало бы умолчания в каталог как подтверждённые.
-  const rulesIncomplete = !!p.rulesMissing?.length;
+  // erp-twu1s: так же правила прежнего артикула — иначе они записались бы в каталог под новым именем.
+  // Одна переменная для замка сохранения И плашки с кнопкой: закрыть сохранение без кнопки — тупик.
+  const rulesIncomplete = rulesCarriedOver(p) || !!p.rulesMissing?.length;
+  // Текст плашки — по коду блока строки (один код на строку: rulesMissing приоритетнее).
+  const hintKey = rulesBlock(p) === 'rulesUnconfirmed' ? 'setup.rules.unconfirmedHint' : 'setup.rules.incompleteHint';
   const saveDisabled = (p.articleCode ?? p.name).trim() === '' || !dimsPresent || rulesIncomplete || saving;
-  const preview = stackPreviewFor(p, vehicle);
+  const preview = positionPreviewFor(p, vehicle);
 
   return (
     <aside className="flex flex-col gap-3 rounded-card bg-card p-4 shadow-card">
@@ -128,7 +134,7 @@ export function RulesPanel({ position: p, orderId, index, vehicle, onChange, onS
         <div role="alert" className="flex flex-col gap-2 rounded-ctl border border-warning px-3 py-2">
           <p className="text-caption text-warning">
             <span data-testid="rules-incomplete-mark" aria-hidden="true">⚠</span>{' '}
-            {tt('setup.rules.incompleteHint')}
+            {tt(hintKey)}
           </p>
           <span>
             {/* Подтверждение снимает и правила «прежнего артикула» (`rulesFrom`, erp-twu1s): дальше они — решение человека. */}

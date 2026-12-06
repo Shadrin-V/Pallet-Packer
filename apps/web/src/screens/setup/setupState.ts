@@ -1,11 +1,11 @@
 // Состояние экрана «Настройка» без DOM (LKWkalk-5nb): типы, умолчания, персистентность, сборка
 // CargoType. Извлечено из SetupScreen.tsx дословно — поведение не менялось.
-import type { CargoType, Vehicle } from '@shadrin-v/engine';
+import type { CargoType, StackPreview, Vehicle } from '@shadrin-v/engine';
 import type { ArticleErpField, OrderZone, UnplaceableReason } from '@shadrin-v/contracts';
 import type { ArticleSuggestion } from '../components/ArticleCombobox';
 import { readStored, writeStored } from '../../lib/draftStorage';
 import {
-  POSITION_RULE_DEFAULTS, catalogRulesPatch, numOr0, stepsPatch, toCargo, type CargoFields, type Num,
+  POSITION_RULE_DEFAULTS, catalogRulesPatch, numOr0, stackPreviewFor, stepsPatch, toCargo, type CargoFields, type Num,
 } from '../../cargo/cargoRules';
 
 export {
@@ -336,4 +336,29 @@ export function applySuggestion(s: ArticleSuggestion): Partial<PositionState> {
     dimsFromName: undefined,
     dimsFromCatalog: undefined,
   };
+}
+
+// ---- блок правил строки (erp-twu1s) --------------------------------------------------------------
+// Один предикат для всех читателей экрана (значок, строка ⓘ, превью, сообщения, плашка и сохранение);
+// `cargoRules.ts` и `completenessIssues` не меняются — их читает и фасад Desk (`catalogCargo.ts`).
+
+/** В строке лежат каталожные правила артикула, которого в строке больше нет: после стандартной паллеты,
+ *  своего текста вместо названия или другого артикула без каталожных правил. */
+export function rulesCarriedOver(p: PositionState): boolean {
+  return p.rulesFrom !== undefined && p.rulesFrom !== p.articleCode;
+}
+
+/** Почему расчёт строки закрыт правилами — ОДИН код на строку: `rulesMissing` (каталог не дал правил)
+ *  приоритетнее `rulesUnconfirmed` (правила прежнего артикула). Неразмещаемая строка в груз не идёт —
+ *  блока у неё нет никогда. Снимает оба — «Regeln bestätigen». */
+export function rulesBlock(p: PositionState): 'rulesMissing' | 'rulesUnconfirmed' | null {
+  if (p.unplaceable) return null;
+  if (p.rulesMissing?.length) return 'rulesMissing';
+  if (rulesCarriedOver(p)) return 'rulesUnconfirmed';
+  return null;
+}
+
+/** Превью укладки строки: под блоком правил его нет — число штук при закрытом расчёте не показывается. */
+export function positionPreviewFor(p: PositionState, vehicle: Vehicle): StackPreview | null {
+  return rulesBlock(p) ? null : stackPreviewFor(p, vehicle);
 }

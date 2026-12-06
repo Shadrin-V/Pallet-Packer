@@ -5,6 +5,7 @@ import { compartmentsOf, validateLoad, type ValidationErrorCode, type Vehicle } 
 import { completenessIssues, missingDimFields, type CompletenessIssue } from '../../cargo/cargoRules';
 import {
   numOr0,
+  rulesBlock,
   toCargoList,
   type OrderState,
   type SetupMessageWhere,
@@ -15,6 +16,7 @@ export type { SetupMessageWhere };
 /** Коды локальных проверок = ключи локалей: строку выбирает компонент, модуль их не знает. */
 export type LocalMessageCode =
   | 'setup.msg.rulesMissing'
+  | 'setup.msg.rulesUnconfirmed'
   | 'setup.msg.stepInvalid'
   | 'setup.msg.dimsMissing'
   | 'setup.msg.tooTall'
@@ -87,7 +89,11 @@ export function setupMessages(orders: OrderState[], vehicle: Vehicle): SetupMess
       if (p.unplaceable) continue;
       const at = { where: { orderKey: o.key, positionId: p.id }, orderId: o.orderId, name: p.name };
       // Порядок и состав — у общего слоя (`completenessIssues`): rulesMissing, dimsMissing, stepInvalid.
-      for (const issue of completenessIssues(p)) errors.push({ code: ISSUE_MESSAGE[issue], level: 'error', ...at });
+      // Правила прежнего артикула (erp-twu1s) — в том же первом слоте, что rulesMissing; один код блока на
+      // строку (`rulesBlock`), поэтому вместе с rulesMissing он не появляется.
+      const rowErrors: LocalMessageCode[] = completenessIssues(p).map((issue) => ISSUE_MESSAGE[issue]);
+      if (rulesBlock(p) === 'rulesUnconfirmed') rowErrors.unshift('setup.msg.rulesUnconfirmed');
+      for (const code of rowErrors) errors.push({ code, level: 'error', ...at });
       if (numOr0(p.height) > vehicle.height)
         warnings.push({ code: 'setup.msg.tooTall', level: 'warning', ...at });
       // Обнулить количество — законный способ временно исключить позицию, не удаляя её (§6).

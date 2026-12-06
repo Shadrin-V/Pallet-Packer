@@ -5,7 +5,6 @@ import type { TranslationKey } from '@shadrin-v/i18n';
 import { ArticleCombobox } from '../components/ArticleCombobox';
 import { ArmedDelete } from '../components/ArmedDelete';
 import { fillTemplate, stepInvalid } from '../components/stackFormula';
-import { stackPreviewFor } from '../../cargo/cargoRules';
 import { Measure, InfoHint } from '../../ui/primitives';
 import { OrderSwatch } from '../../lib/swatch';
 import { useLocale, useT } from '../../i18n/LocaleContext';
@@ -13,7 +12,7 @@ import { useHost } from '../../host/HostContext';
 import { formatUom } from '../../lib/uomLabel';
 import { formatSourceQuantity } from '../../erp/quantityFormat';
 import { ruleChip } from './positionRules';
-import { activeStep, applySuggestion, dimsComplete, numOr0, type PositionState } from './setupState';
+import { activeStep, applySuggestion, dimsComplete, numOr0, positionPreviewFor, rulesBlock, type PositionState } from './setupState';
 import type { DimField } from './setupValidation';
 
 /** Stable id of the rules panel (wide `<aside>` or narrow drawer — SetupScreen.tsx renders exactly
@@ -63,10 +62,12 @@ export function PositionRow({
   // обычная сборка не меняется.
   const erp = useHost().kind === 'erp';
   const invalid = stepInvalid(p.state, activeStep(p), p.height);
-  const preview = stackPreviewFor(p, vehicle);
+  const preview = positionPreviewFor(p, vehicle);
   const chip = ruleChip(p, preview);
   // Макет T (б): ошибка неполных правил каталога видна и в самой строке, не только в списке сообщений.
-  const rulesIncomplete = !!p.rulesMissing?.length && !p.unplaceable;
+  // erp-twu1s: так же — правила прежнего артикула (`rulesBlock`, один код на строку).
+  const block = rulesBlock(p);
+  const rulesIncomplete = block !== null;
   // Имя хинтов — своё (article.lockedHintLabel, LKWkalk-0il), не имя комбобокса: один aria-label
   // на поле ввода и кнопках делал их неразличимыми для скринридера и неоднозначными для getByRole.
   // Четыре хинта строки делят одно имя намеренно — они объясняют одну и ту же привязку.
@@ -146,7 +147,7 @@ export function PositionRow({
         >
           <span>{fillTemplate(tt(chip.text.key), chip.text.vars)}</span>
           {chip.restricted && <span aria-label={tt('setup.chip.restricted')}>⊘</span>}
-          {chip.count === null && p.rulesMissing?.length ? <span className="font-semibold text-ink">↕ —</span> : null}
+          {chip.count === null && block ? <span className="font-semibold text-ink">↕ —</span> : null}
           {chip.count !== null && (
             <span className="font-semibold tabular-nums text-ink" aria-label={fillTemplate(tt('setup.chip.perStack'), { count: chip.count })}>
               ↕ {chip.count}
@@ -164,7 +165,7 @@ export function PositionRow({
       </div>
       {rulesIncomplete && (
         <div data-testid="rules-missing-hint" className="px-4 pb-2.5 text-caption text-danger">
-          ⓘ {tt('setup.msg.rulesMissing')}
+          ⓘ {tt(block === 'rulesMissing' ? 'setup.msg.rulesMissing' : 'setup.msg.rulesUnconfirmed')}
         </div>
       )}
       {(hints.length > 0 || showSourceQuantity) && (
