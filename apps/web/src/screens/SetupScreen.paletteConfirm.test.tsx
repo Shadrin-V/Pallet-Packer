@@ -12,13 +12,13 @@
 // — самопроверка обвязки: после набора буквы и ДО выбора у строки в черновике `articleCode` уже снят.
 //
 // Утверждения — только ПОСЛЕ выбора подсказки, нажатия кнопки, сохранения или выхода из поля
-// (`userEvent.tab()`, свой текст — Б16–Б18). Состояние значка и блока во время набора здесь не
-// утверждается: способ определения «закончил ввод» решается отдельно.
+// (`userEvent.tab()`, свой текст — Б16–Б18). Состояние значка и блока ВО ВРЕМЯ набора утверждают только
+// тесты Т7 (задача Д3, последний блок файла): показ отложен до выхода из поля, состояние закрыто сразу.
 // Тесты Б1–Б18 — по таблице «Задача Б» плана palette_bestaetigen v3 (Б8б — каталожная строка совсем без
 // правил, Б13б — старый черновик с rulesMissing, Б14 — обычная сборка, Б15 — узкий экран). До кода часть
 // из них красная.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Article, ArticleErpField, ArticleInput, ArticleRules, ErpSession, OrderZone } from '@shadrin-v/contracts';
 import type { Vehicle } from '@shadrin-v/engine';
@@ -492,5 +492,150 @@ describe('SetupScreen in ERP — standard pallet after a catalogue article (erp-
     await editNameAndLeave('Y');
     expect(draftRow().name).toBe('Palette XY');
     await expectBlocked(RULES_MISSING);
+  });
+});
+
+// Задача Д3 (слово владельца «б»): расчёт, сохранение, превью и сообщения закрыты ПО СОСТОЯНИЮ с первой
+// буквы; откладывается только ПОКАЗ — значок ⚠ и строка ⓘ строки, плашка панели — пока у строки
+// набирается название (до выхода из поля, выбора подсказки, клика по чипу или перехода «Berechnen»).
+describe('SetupScreen in ERP — the block is shown only after leaving the article field (erp-twu1s, Д3)', () => {
+  /** Все узлы значка и строки ⓘ среди добавленных/удалённых (сами узлы и их потомки). */
+  const MARKS = '[data-testid="rules-missing-mark"], [data-testid="rules-missing-hint"]';
+  const countMarks = (nodes: NodeList) =>
+    Array.from(nodes).reduce((n, node) => {
+      if (!(node instanceof Element)) return n;
+      return n + (node.matches(MARKS) ? 1 : 0) + node.querySelectorAll(MARKS).length;
+    }, 0);
+  /** Наблюдатель за контейнером, который переживает перерисовку строк: считает и появления, и
+   *  исчезновения значка / строки ⓘ (мигание = появление + исчезновение). */
+  function watchMarks(root: Node) {
+    const seen = { added: 0, removed: 0 };
+    const take = (records: MutationRecord[]) => {
+      for (const r of records) {
+        seen.added += countMarks(r.addedNodes);
+        seen.removed += countMarks(r.removedNodes);
+      }
+    };
+    const observer = new MutationObserver(take);
+    observer.observe(root, { childList: true, subtree: true });
+    return {
+      stop() {
+        take(observer.takeRecords());
+        observer.disconnect();
+        return seen;
+      },
+    };
+  }
+  const berechnen = () => screen.getAllByRole('button', { name: 'Berechnen' })[0];
+
+  it('(Т7-а) X selected → "E" with focus kept in the field: no mark and no panel plaque while typing, yet save is closed and the draft carries rulesUnconfirmed; "Berechnen" does not calculate', async () => {
+    renderSetupErp([orderStateFromZone(xZone(), 0)]);
+    await userEvent.click(chipEl());
+    expect(chipEl(), 'обвязка: панель открыта на строке X').toHaveAttribute('aria-expanded', 'true');
+    await typeArticle('E');
+    expect(articleInput(), 'обвязка: фокус остаётся в поле артикула').toHaveFocus();
+    expect(draftRow().articleCode, 'обвязка: строка уже отвязана нажатием').toBeUndefined();
+    // Мягкие утверждения: лог красного прогона показывает КАЖДОЕ упавшее, а не первое.
+    expect.soft(within(rowEl()).queryByTestId('rules-missing-mark'), 'при наборе: значка ⚠ нет').toBeNull();
+    expect.soft(within(panelEl()).queryByTestId('rules-incomplete-mark'), 'при наборе: плашки панели нет').toBeNull();
+    expect.soft(within(panelEl()).queryByRole('button', { name: 'Regeln bestätigen' }), 'при наборе: кнопки плашки нет').toBeNull();
+    expect.soft(saveButton(), 'по состоянию: сохранение в каталог закрыто').toBeDisabled();
+    expect.soft(rowCodes(), 'по состоянию: код блока в черновике').toContain(RULES_UNCONFIRMED);
+    fireEvent.click(berechnen());
+    expect(onCalculate, 'по состоянию: «Berechnen» не считает').not.toHaveBeenCalled();
+  });
+
+  it('(Т7-б) X → "E" → click catalogue Y: the mark / ⓘ line never appear on the way (no flash between blur and pick)', async () => {
+    const { container } = renderSetupErp([orderStateFromZone(xZone(), 0)]);
+    expect(within(container).queryAllByTestId('rules-missing-mark'), 'в начале значка нет').toHaveLength(0);
+    const watch = watchMarks(container);
+    await typeArticle('E');
+    await pickOption(/Gitterbox Y/);
+    const seen = watch.stop();
+    expect(seen, 'за весь путь значок и строка ⓘ не появлялись и не исчезали').toEqual({ added: 0, removed: 0 });
+    expect(within(rowEl()).queryAllByTestId('rules-missing-mark'), 'в конце значка нет').toHaveLength(0);
+    expect(draftRow().articleCode, 'в конце строка привязана к Y').toBe('Y-100');
+    expect(blockCodes(), 'в конце блока нет').toEqual([]);
+  });
+
+  it('(Т7-в-1) X → "E" → leave the field (Tab): mark and ⓘ shown, calculation closed', async () => {
+    renderSetupErp([orderStateFromZone(xZone(), 0)]);
+    await typeArticle('E');
+    await userEvent.tab();
+    expect(articleInput(), 'обвязка: фокус ушёл из поля артикула').not.toHaveFocus();
+    expect(within(rowEl()).queryAllByTestId('rules-missing-mark'), 'после выхода: значок ⚠').toHaveLength(1);
+    expect(within(rowEl()).queryAllByTestId('rules-missing-hint'), 'после выхода: строка ⓘ').toHaveLength(1);
+    await userEvent.click(chipEl());
+    await expectBlocked(RULES_UNCONFIRMED);
+  });
+
+  it('(Т7-в-2) X → "E" → erased back to the name of X → leave the field (Tab): the block stays', async () => {
+    renderSetupErp([orderStateFromZone(xZone(), 0)]);
+    await typeArticle('E{Backspace}Palette X');
+    expect(articleInput()).toHaveValue('Palette X');
+    await userEvent.tab();
+    expect(articleInput(), 'обвязка: фокус ушёл из поля артикула').not.toHaveFocus();
+    expect(within(rowEl()).queryAllByTestId('rules-missing-mark'), 'после выхода: значок ⚠').toHaveLength(1);
+    await userEvent.click(chipEl());
+    await expectBlocked(RULES_UNCONFIRMED);
+  });
+
+  it('(Т7-в-3) two rows, row 2 already blocked (EPAL after X2): typing in row 1 never hides the mark of row 2', async () => {
+    const zone = xZone();
+    const two: OrderZone = {
+      ...zone,
+      positions: [...zone.positions, { ...zone.positions[0], itemCode: 'X2-100', itemName: 'Palette X2', lineRef: 'x2' }],
+    };
+    renderSetupErp([orderStateFromZone(two, 0)]);
+    const inputs = () => screen.getAllByRole('combobox', { name: 'Artikel' }) as HTMLInputElement[];
+    const row2 = () => screen.getAllByTestId('rule-chip')[1].parentElement!.parentElement!;
+    // Строка 2: «E» → EPAL 1 → блок, значок виден.
+    await userEvent.type(inputs()[1], 'E', { initialSelectionStart: 0, initialSelectionEnd: inputs()[1].value.length });
+    await pickOption(/^EPAL 1/);
+    await userEvent.tab();
+    expect(within(row2()).queryAllByTestId('rules-missing-mark'), 'обвязка: строка 2 под блоком').toHaveLength(1);
+    const watch = watchMarks(document.body);
+    await userEvent.type(inputs()[0], 'E', { initialSelectionStart: 0, initialSelectionEnd: inputs()[0].value.length });
+    expect(inputs()[0], 'обвязка: набор в строке 1 идёт').toHaveFocus();
+    expect(within(row2()).queryAllByTestId('rules-missing-mark'), 'при наборе в строке 1: значок строки 2 виден').toHaveLength(1);
+    expect(within(row2()).queryAllByTestId('rules-missing-hint'), 'при наборе в строке 1: строка ⓘ строки 2 видна').toHaveLength(1);
+    expect(watch.stop().removed, 'значок строки 2 не исчезал').toBe(0);
+  });
+
+  it('(Т7-г-1) "E" without leaving the field → screen unmounted → reloaded from the same draft: mark shown at once (fail-closed)', async () => {
+    const first = renderSetupErp([orderStateFromZone(xZone(), 0)]);
+    await typeArticle('E');
+    expect(articleInput(), 'обвязка: фокус остаётся в поле артикула').toHaveFocus();
+    first.unmount();
+    renderSetupErp(undefined);
+    expect(articleInput(), 'после перезагрузки: черновик с набранным').toHaveValue('E');
+    expect(articleInput(), 'после перезагрузки: фокуса в поле нет').not.toHaveFocus();
+    expect(within(rowEl()).queryAllByTestId('rules-missing-mark'), 'после перезагрузки: значок ⚠ сразу').toHaveLength(1);
+    expect(within(rowEl()).queryAllByTestId('rules-missing-hint'), 'после перезагрузки: строка ⓘ сразу').toHaveLength(1);
+  });
+
+  it('(Т7-г-2) a stored draft with articleCode undefined and rulesFrom "X" → load: mark shown', async () => {
+    const vehicle: Vehicle = { id: 'v', name: 'LKW', length: 13600, width: 2450, height: 2450 };
+    const positions = [{
+      ...emptyPosition(), name: 'E', length: 1200, width: 800, height: 144, quantity: 10,
+      maxTiers: 3, rulesFrom: 'X',
+    }];
+    const draft: PersistedSetup = { vehicle, orders: [{ key: 'k', orderId: 'SO-1', colorIndex: 0, positions }] };
+    globalThis.localStorage.setItem(SETUP_STORAGE_KEY, JSON.stringify(draft));
+    renderSetupErp(undefined);
+    expect(draftRow().articleCode, 'обвязка: строка без артикула').toBeUndefined();
+    expect(within(rowEl()).queryAllByTestId('rules-missing-mark'), 'после загрузки: значок ⚠').toHaveLength(1);
+    expect(within(rowEl()).queryAllByTestId('rules-missing-hint'), 'после загрузки: строка ⓘ').toHaveLength(1);
+  });
+
+  it('(Т7-д) X → "E" → "Berechnen" clicked with focus still in the field: the mark and ⓘ appear, the row is opened', async () => {
+    renderSetupErp([orderStateFromZone(xZone(), 0)]);
+    await typeArticle('E');
+    expect(articleInput(), 'обвязка: фокус остаётся в поле артикула').toHaveFocus();
+    fireEvent.click(berechnen());
+    expect(onCalculate, '«Berechnen» не считает').not.toHaveBeenCalled();
+    expect(within(rowEl()).queryAllByTestId('rules-missing-mark'), 'после «Berechnen»: значок ⚠').toHaveLength(1);
+    expect(within(rowEl()).queryAllByTestId('rules-missing-hint'), 'после «Berechnen»: строка ⓘ').toHaveLength(1);
+    expect(chipEl(), '«Berechnen» открыл строку').toHaveAttribute('aria-expanded', 'true');
   });
 });
