@@ -409,7 +409,9 @@ describe('SetupScreen in ERP — standard pallet after a catalogue article (erp-
   // карточка (SetupScreen.erpZone.test.tsx, «обычная сборка: такой заказ рисуется карточкой»). Там и
   // проверяется: неразмещаемая строка с каталожными правилами после «E» → EPAL 1 значка, строки ⓘ и кода
   // блока не получает.
-  it('(Б14) ordinary build: unplaceable trip row with catalogue rules → "E" → EPAL 1: no mark, no ⓘ line, no block message', async () => {
+  // Страховка, в зачёт доказательств не идёт: в продукте неразмещаемая строка с полем артикула недостижима.
+  // Ветку `unplaceable` предиката блока доказывает юнит-тест задачи Д.
+  it('(Б14) safety net, synthetic path (ordinary build): unplaceable trip row with catalogue rules → "E" → EPAL 1: no mark, no ⓘ line, no block message', async () => {
     renderSetupErp([orderStateFromZone(xZone({
       quantity: 0, sourceQuantity: 3.5, uom: 'Cubic Meter', unplaceable: 'ERR_LINE_UNIT_NOT_PIECES',
     }), 0)], { host: 'standalone' });
