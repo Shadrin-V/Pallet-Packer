@@ -18,7 +18,7 @@
 // правил, Б13б — старый черновик с rulesMissing, Б14 — обычная сборка, Б15 — узкий экран). До кода часть
 // из них красная.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Article, ArticleErpField, ArticleInput, ArticleRules, ErpSession, OrderZone } from '@shadrin-v/contracts';
 import type { Vehicle } from '@shadrin-v/engine';
@@ -35,8 +35,8 @@ import {
 } from './setup/setupState';
 import { setupMessages } from './setup/setupValidation';
 
-/** Код сообщения «правила прежнего артикула не подтверждены». Имя ключа предварительное: в типах
- *  (`LocalMessageCode`) и словарях его ещё нет, поэтому коды сравниваются как строки. */
+/** Код сообщения «правила прежнего артикула не подтверждены» (`setup.msg.rulesUnconfirmed`, задача Д2).
+ *  Коды сравниваются как строки: тест писался раньше кода, когда ключа в типах ещё не было. */
 const RULES_UNCONFIRMED = 'setup.msg.rulesUnconfirmed';
 const RULES_MISSING = 'setup.msg.rulesMissing';
 type BlockCode = typeof RULES_UNCONFIRMED | typeof RULES_MISSING;
@@ -442,6 +442,23 @@ describe('SetupScreen in ERP — standard pallet after a catalogue article (erp-
     expect(confirm).toBeVisible();
     await userEvent.click(confirm!);
     await expectFree();
+  });
+
+  // П-5 (отступления v3 r2): замок сохранения стоит и в самом обработчике `saveArticle`, а не только в
+  // `disabled` кнопки. Кнопка под блоком закрыта, поэтому её обработчик зовётся напрямую (пропс React у
+  // элемента) — так проверяется защита на границе записи в ERP, не разметка.
+  it('(П-5) save handler itself refuses under the block: nothing sent to ERP; after "Regeln bestätigen" exactly one save', async () => {
+    renderSetupErp([orderStateFromZone(xZone(), 0)]);
+    await typeAndPick(/^EPAL 1/);
+    const btn = saveButton();
+    const propsKey = Object.keys(btn).find((k) => k.startsWith('__reactProps$'));
+    expect(propsKey, 'обвязка: у кнопки есть пропсы React').toBeDefined();
+    const onClick = (btn as unknown as Record<string, { onClick: () => Promise<void> }>)[propsKey!].onClick;
+    await act(async () => { await onClick(); });
+    expect(upsertArticle, 'обработчик при блоке ничего не шлёт в ERP').not.toHaveBeenCalled();
+    await userEvent.click(within(panelEl()).getByRole('button', { name: 'Regeln bestätigen' }));
+    await userEvent.click(saveButton());
+    await waitFor(() => expect(upsertArticle).toHaveBeenCalledTimes(1));
   });
 
   // Свой текст вместо артикула (слово владельца: тоже просит подтверждения). Утверждения — только после

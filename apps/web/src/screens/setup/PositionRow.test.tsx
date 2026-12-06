@@ -3,6 +3,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Vehicle } from '@shadrin-v/engine';
 import type { ErpSession } from '@shadrin-v/contracts';
+import { t } from '@shadrin-v/i18n';
 import { LocaleProvider } from '../../i18n/LocaleContext';
 import { HostProvider, type Host } from '../../host/HostContext';
 import type { ErpSource } from '../../data/ErpSource';
@@ -278,5 +279,31 @@ describe('PositionRow — неполные правила каталога', () 
   it('нецелый шаг вложения скрывает число штук', () => {
     renderRow({ state: 'verschachtelt', nestingMode: 'sequential', nestStepSequential: 120.5 });
     expect(screen.queryByLabelText(/pro Stapel$/)).toBeNull();
+  });
+});
+
+// erp-twu1s (план palette v3, задача Д2): правила прежнего артикула (`rulesFrom ≠ articleCode`) — значок,
+// строка ⓘ с ключом по коду блока, «↕ —» без числа. Один код на строку: при `rulesMissing` — его текст.
+describe('PositionRow — carried-over rules (erp-twu1s)', () => {
+  it('rulesFrom ≠ articleCode: mark, ⓘ line with the rulesUnconfirmed text, "↕ —" and no count', () => {
+    renderRow({ rulesFrom: 'X', articleCode: undefined });
+    expect(screen.getAllByTestId('rules-missing-mark')).toHaveLength(1);
+    expect(screen.getByTestId('rules-missing-hint')).toHaveTextContent(`ⓘ ${t('setup.msg.rulesUnconfirmed', 'de')}`);
+    const chip = screen.getByTestId('rule-chip');
+    expect(within(chip).getByText('↕ —')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/pro Stapel$/)).toBeNull();
+  });
+
+  it('rulesMissing and carried-over rules: one ⓘ line, with the rulesMissing text', () => {
+    renderRow({ rulesMissing: ['state'], rulesFrom: 'X', articleCode: undefined });
+    expect(screen.getAllByTestId('rules-missing-hint')).toHaveLength(1);
+    expect(screen.getByTestId('rules-missing-hint')).toHaveTextContent(`ⓘ ${t('setup.msg.rulesMissing', 'de')}`);
+  });
+
+  it('row bound to the article its rules came from: no mark, the count is shown', () => {
+    renderRow({ rulesFrom: 'X', articleCode: 'X' });
+    expect(screen.queryByTestId('rules-missing-mark')).toBeNull();
+    expect(screen.queryByTestId('rules-missing-hint')).toBeNull();
+    expect(screen.getByLabelText(/pro Stapel$/)).toBeInTheDocument();
   });
 });

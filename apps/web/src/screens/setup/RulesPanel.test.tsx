@@ -6,6 +6,7 @@ import type { Vehicle } from '@shadrin-v/engine';
 import { LocaleProvider } from '../../i18n/LocaleContext';
 import { RulesPanel, type RulesPanelProps } from './RulesPanel';
 import type { Article } from '@shadrin-v/contracts';
+import { t } from '@shadrin-v/i18n';
 import { emptyPosition, type PositionState } from './setupState';
 import type { SetupMessage } from './setupValidation';
 
@@ -227,5 +228,36 @@ describe('RulesPanel — rulesFrom: confirm clears it, save-binding sets it (erp
     await userEvent.click(screen.getByRole('button', { name: 'Сохранить артикул в базу' }));
     await waitFor(() => expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ articleCode: 'NEU-1' })));
     expect(onChange.mock.lastCall![0]).toHaveProperty('rulesFrom', 'NEU-1');
+  });
+});
+
+// erp-twu1s (план palette v3, задача Д1 + Д2): плашка панели при правилах прежнего артикула — свой текст,
+// кнопка «Regeln bestätigen», нет превью, сохранение в каталог закрыто; при `rulesMissing` — прежний текст.
+describe('RulesPanel — carried-over rules block (erp-twu1s)', () => {
+  const carried = (): PositionState => ({
+    ...emptyPosition(), name: 'EPAL 1', length: 1200, width: 800, height: 144, rulesFrom: 'X-100',
+  });
+
+  it('rulesFrom ≠ articleCode: the unconfirmed hint, the confirm button, no stack-result, save disabled', () => {
+    renderPanel(carried());
+    expect(screen.getByText(t('setup.rules.unconfirmedHint', 'ru'))).toBeInTheDocument();
+    expect(screen.queryByText(t('setup.rules.incompleteHint', 'ru'))).toBeNull();
+    expect(screen.getByRole('button', { name: 'Подтвердить правила' })).toBeEnabled();
+    expect(screen.queryByTestId('stack-result')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Сохранить артикул в базу' })).toBeDisabled();
+  });
+
+  it('rulesMissing and carried-over rules: the old incomplete hint only', () => {
+    renderPanel({ ...carried(), rulesMissing: ['state'] });
+    expect(screen.getByText(t('setup.rules.incompleteHint', 'ru'))).toBeInTheDocument();
+    expect(screen.queryByText(t('setup.rules.unconfirmedHint', 'ru'))).toBeNull();
+  });
+
+  it('after the confirm button: preview back, save enabled, no hint', async () => {
+    renderPanel(carried());
+    await userEvent.click(screen.getByRole('button', { name: 'Подтвердить правила' }));
+    expect(screen.getByTestId('stack-result')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Сохранить артикул в базу' })).toBeEnabled();
+    expect(screen.queryByText(t('setup.rules.unconfirmedHint', 'ru'))).toBeNull();
   });
 });

@@ -357,3 +357,36 @@ describe('rulesMissing (erp-y6tb9.19): ошибка строки, блок ра�
     expect(setupMessages([order([pos()])], vehicle).map((m) => m.code)).not.toContain('setup.msg.rulesMissing');
   });
 });
+
+// erp-twu1s (план palette v3, задача Д2): правила прежнего артикула в строке — ошибка строки с адресом,
+// ровно один код блока на строку; порядок кодов строки прежний, код блока — в том же первом слоте.
+describe('rulesUnconfirmed (erp-twu1s): carried-over rules block the row with one code', () => {
+  const codes = (p: PositionState) => setupMessages([order([p])], vehicle).filter((m) => m.level === 'error').map((m) => m.code as string);
+
+  it('rulesFrom ≠ articleCode → exactly rulesUnconfirmed among the errors, with the row address; firstError is it', () => {
+    const o = order([pos({ rulesFrom: 'X', articleCode: undefined })]);
+    expect(codes(o.positions[0])).toEqual(['setup.msg.rulesUnconfirmed']);
+    const m = setupMessages([o], vehicle).find((x) => (x.code as string) === 'setup.msg.rulesUnconfirmed');
+    expect(m).toMatchObject({ level: 'error', where: { orderKey: 'o1', positionId: 'p1' } });
+    expect((TRANSLATION_KEYS as readonly string[])).toContain('setup.msg.rulesUnconfirmed');
+    expect(firstError(allMessages([o], vehicle))?.code as string | undefined).toBe('setup.msg.rulesUnconfirmed');
+  });
+
+  it('rulesMissing and carried-over rules together → exactly rulesMissing (one code)', () => {
+    expect(codes(pos({ rulesMissing: ['state'], rulesFrom: 'X', articleCode: undefined }))).toEqual(['setup.msg.rulesMissing']);
+  });
+
+  it('row bound to the article its rules came from → no block code', () => {
+    expect(codes(pos({ rulesFrom: 'X', articleCode: 'X' }))).toEqual([]);
+  });
+
+  it('row order: rulesUnconfirmed, dimsMissing, stepInvalid', () => {
+    expect(codes(pos({ rulesFrom: 'X', articleCode: undefined, height: '', state: 'verschachtelt', nestStepPairwise: '' })))
+      .toEqual(['setup.msg.rulesUnconfirmed', 'setup.msg.dimsMissing', 'setup.msg.stepInvalid']);
+  });
+
+  it('unplaceable row with carried-over rules → no message at all', () => {
+    expect(setupMessages([order([pos({ unplaceable: 'ERR_LINE_UNIT_NOT_PIECES', rulesFrom: 'X', articleCode: undefined })])], vehicle)
+      .filter((m) => m.where?.positionId === 'p1')).toEqual([]);
+  });
+});

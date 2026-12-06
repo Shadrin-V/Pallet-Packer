@@ -3,10 +3,11 @@ import type { Vehicle } from '@shadrin-v/engine';
 import type { OrderPosition, OrderZone } from '@shadrin-v/contracts';
 import {
   SETUP_STORAGE_KEY, applySuggestion, emptyOrder, emptyPosition, isPristineDraft, loadSetup, nextColorIndex,
-  nextOrderNumber, orderStateFromZone, toCargo, toCargoList, type PositionState,
+  nextOrderNumber, orderStateFromZone, positionPreviewFor, rulesBlock, rulesCarriedOver, toCargo, toCargoList,
+  type PositionState,
 } from './setupState';
 import { setupMessages } from './setupValidation';
-import { POSITION_RULE_DEFAULTS, completenessIssues } from '../../cargo/cargoRules';
+import { POSITION_RULE_DEFAULTS, completenessIssues, stackPreviewFor } from '../../cargo/cargoRules';
 
 describe('nextOrderNumber', () => {
   it('is the highest SO-n plus one, so a deletion frees no number', () => {
@@ -533,5 +534,48 @@ describe('rulesFrom — origin of catalogue rules on a position (erp-twu1s)', ()
 
   it('orderStateFromZone: "manual" line without rules → no rulesFrom key', () => {
     expect(orderStateFromZone(zone({ dimensionsSource: 'manual' }), 0).positions[0]).not.toHaveProperty('rulesFrom');
+  });
+});
+
+// erp-twu1s (план palette v3, задача Д): один предикат блока правил строки вне `cargoRules.ts`.
+// `rulesCarriedOver` — в строке правила артикула, которого в ней больше нет; `rulesBlock` — один код на
+// строку (`rulesMissing` приоритетнее, неразмещаемая строка — никогда); `positionPreviewFor` — превью
+// только у строки без блока.
+describe('rulesCarriedOver / rulesBlock / positionPreviewFor (erp-twu1s)', () => {
+  const vehicle: Vehicle = { id: 'v', name: 'LKW', length: 13600, width: 2450, height: 2450 };
+  const row = (p: Partial<PositionState> = {}): PositionState =>
+    ({ ...emptyPosition(), name: 'EPAL 1', length: 1200, width: 800, height: 144, quantity: 10, ...p });
+
+  it('rulesCarriedOver: rulesFrom set and different from articleCode', () => {
+    expect(rulesCarriedOver(row({ rulesFrom: 'X', articleCode: undefined }))).toBe(true);
+    expect(rulesCarriedOver(row({ rulesFrom: 'X', articleCode: 'Y' }))).toBe(true);
+    expect(rulesCarriedOver(row({ rulesFrom: 'X', articleCode: 'X' }))).toBe(false);
+    expect(rulesCarriedOver(row({ articleCode: 'X' }))).toBe(false);
+    expect(rulesCarriedOver(row())).toBe(false);
+  });
+
+  it('rulesBlock: carried-over rules → rulesUnconfirmed; bound or own rules → null', () => {
+    expect(rulesBlock(row({ rulesFrom: 'X', articleCode: undefined }))).toBe('rulesUnconfirmed');
+    expect(rulesBlock(row({ rulesFrom: 'X', articleCode: 'X' }))).toBeNull();
+    expect(rulesBlock(row())).toBeNull();
+  });
+
+  it('rulesBlock: rulesMissing wins over rulesUnconfirmed — one code per row', () => {
+    expect(rulesBlock(row({ rulesMissing: ['state'], rulesFrom: 'X', articleCode: undefined }))).toBe('rulesMissing');
+    expect(rulesBlock(row({ rulesMissing: ['state'], rulesFrom: 'X', articleCode: 'X' }))).toBe('rulesMissing');
+    expect(rulesBlock(row({ rulesMissing: [] }))).toBeNull();
+  });
+
+  it('rulesBlock: an unplaceable row is never blocked (П-2)', () => {
+    expect(rulesBlock(row({ unplaceable: 'ERR_LINE_UNIT_NOT_PIECES', rulesFrom: 'X', articleCode: undefined }))).toBeNull();
+    expect(rulesBlock(row({ unplaceable: 'ERR_LINE_UNIT_NOT_PIECES', rulesMissing: ['state'] }))).toBeNull();
+  });
+
+  it('positionPreviewFor: no preview under a block, otherwise the stack preview', () => {
+    const blocked = row({ rulesFrom: 'X', articleCode: undefined });
+    expect(stackPreviewFor(blocked, vehicle)).not.toBeNull();
+    expect(positionPreviewFor(blocked, vehicle)).toBeNull();
+    const free = row({ rulesFrom: 'X', articleCode: 'X' });
+    expect(positionPreviewFor(free, vehicle)).toEqual(stackPreviewFor(free, vehicle));
   });
 });
