@@ -312,7 +312,8 @@ export function lockedFieldsFrom(fields: readonly ArticleErpField[]): LockedFiel
 /** Apply a picked suggestion to a position: name, constructive fields, rules; quantity untouched.
  *  The dimensions now come from the picked article, so any origin mark of the old ones is cleared.
  *  Правила (erp-y6tb9.19): каталожный артикул перезаписывает их целиком (`catalogRulesPatch` — ничего не
- *  наследуется от прежней строки), пресет `standard` оставляет введённые правила и сбрасывает только шаги. */
+ *  наследуется от прежней строки), пресет `standard` оставляет введённые правила и сбрасывает шаги и
+ *  `rulesMissing` прежнего каталожного артикула (erp-y6tb9.17). */
 export function applySuggestion(s: ArticleSuggestion): Partial<PositionState> {
   return {
     articleCode: s.itemCode,
@@ -320,7 +321,7 @@ export function applySuggestion(s: ArticleSuggestion): Partial<PositionState> {
     length: s.length ?? '',
     width: s.width ?? '',
     height: s.height ?? '',
-    ...(s.origin === 'standard' ? stepsPatch(s) : catalogRulesPatch(s.rules, s)),
+    ...(s.origin === 'standard' ? { ...stepsPatch(s), rulesMissing: undefined } : catalogRulesPatch(s.rules, s)),
     locked: lockedFieldsFrom(s.erpFields),
     unboundFromErp: undefined,
     dimsFromName: undefined,
