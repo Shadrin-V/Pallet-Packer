@@ -47,11 +47,18 @@ export interface PositionRowProps {
   nameRef?: (el: HTMLInputElement | null) => void;
   /** Поля размеров — экран ERP уводит фокус в первое пустое, когда расчёт заблокирован. */
   dimRef?: (field: DimField, el: HTMLInputElement | null) => void;
+  /** erp-twu1s, Д3: в поле артикула этой строки сейчас набирается название. Только ПОКАЗ — значок и
+   *  строка ⓘ блока ждут выхода из поля; блок, превью и сообщения от этого признака не зависят. */
+  editing?: boolean;
+  /** Нажатие в поле артикула — набор начат. */
+  onEditStart?: () => void;
+  /** Уход фокуса из поля артикула — набор закончен. */
+  onEditEnd?: () => void;
 }
 
 export function PositionRow({
   position: p, index, vehicle, selected, panelMounted, onSelect, onDeselect, onChange, armed, onArm, onRemove,
-  chipRef, nameRef, dimRef,
+  chipRef, nameRef, dimRef, editing = false, onEditStart, onEditEnd,
 }: PositionRowProps) {
   // One translation source for the whole row — the dominant pattern in this repo (ArticleCombobox,
   // WarehouseFloor, Legend, HeroHeader, EmptyPlan, ...). Threading `tt` down as a prop is a
@@ -68,6 +75,8 @@ export function PositionRow({
   // erp-twu1s: так же — правила прежнего артикула (`rulesBlock`, один код на строку).
   const block = rulesBlock(p);
   const rulesIncomplete = block !== null;
+  // Д3 (слово владельца «б»): значок и строка ⓘ — после выхода из поля, не с первой буквы.
+  const showBlock = rulesIncomplete && !editing;
   // Имя хинтов — своё (article.lockedHintLabel, LKWkalk-0il), не имя комбобокса: один aria-label
   // на поле ввода и кнопках делал их неразличимыми для скринридера и неоднозначными для getByRole.
   // Четыре хинта строки делят одно имя намеренно — они объясняют одну и ту же привязку.
@@ -91,14 +100,14 @@ export function PositionRow({
     // shrinking every field isn't enough.
     <div className={selected ? 'bg-sub' : ''}>
       <div className="flex min-w-0 flex-wrap items-center gap-1.5 px-4 py-2.5">
-        {rulesIncomplete && <span data-testid="rules-missing-mark" aria-hidden="true" className="text-danger">⚠</span>}
+        {showBlock && <span data-testid="rules-missing-mark" aria-hidden="true" className="text-danger">⚠</span>}
         <OrderSwatch index={index} width={12} height={26} />
         <span className="inline-flex min-w-0 flex-1 basis-64 items-center gap-1">
           <ArticleCombobox
             ariaLabel={tt('article.label')}
             inputRef={nameRef}
             value={p.name}
-            onChange={(name) =>
+            onChange={(name) => {
               onChange({
                 name,
                 articleCode: undefined,
@@ -106,8 +115,10 @@ export function PositionRow({
                 unboundFromErp:
                   p.unboundFromErp ??
                   (p.articleCode && p.locked?.name ? { itemCode: p.articleCode, name: p.name } : undefined),
-              })
-            }
+              });
+              onEditStart?.();
+            }}
+            onBlur={onEditEnd}
             onPick={(s) => {
               onChange(applySuggestion(s));
               onSelect(); // правила подхваченного артикула стоит показать сразу
@@ -163,7 +174,7 @@ export function PositionRow({
           confirmLabel={tt('action.confirmDelete')}
         />
       </div>
-      {rulesIncomplete && (
+      {showBlock && (
         <div data-testid="rules-missing-hint" className="px-4 pb-2.5 text-caption text-danger">
           ⓘ {tt(block === 'rulesMissing' ? 'setup.msg.rulesMissing' : 'setup.msg.rulesUnconfirmed')}
         </div>

@@ -48,9 +48,12 @@ export interface RulesPanelProps {
   /** Проброс в LoadSummary — куда уводить фокус, когда «Рассчитать» отказал по причине без адреса
    *  строки (p3p.16). */
   summaryRef?: Ref<HTMLElement>;
+  /** erp-twu1s, Д3: у выбранной строки сейчас набирается название — плашка ждёт выхода из поля.
+   *  Замок сохранения от признака не зависит. */
+  editing?: boolean;
 }
 
-export function RulesPanel({ position: p, orderId, index, vehicle, onChange, onSaveArticle, onClose, summary, messages, onGoTo, summaryRef }: RulesPanelProps) {
+export function RulesPanel({ position: p, orderId, index, vehicle, onChange, onSaveArticle, onClose, summary, messages, onGoTo, summaryRef, editing = false }: RulesPanelProps) {
   const tt = useT();
   const { locale } = useLocale();
   const erp = useHost().kind === 'erp';
@@ -130,7 +133,7 @@ export function RulesPanel({ position: p, orderId, index, vehicle, onChange, onS
         )}
       </div>
 
-      {rulesIncomplete && (
+      {rulesIncomplete && !editing && (
         <div role="alert" className="flex flex-col gap-2 rounded-ctl border border-warning px-3 py-2">
           <p className="text-caption text-warning">
             <span data-testid="rules-incomplete-mark" aria-hidden="true">⚠</span>{' '}

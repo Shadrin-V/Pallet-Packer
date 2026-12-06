@@ -62,6 +62,7 @@ export function ArticleCombobox({
   ariaLabel,
   className = '',
   inputRef,
+  onBlur,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -70,6 +71,8 @@ export function ArticleCombobox({
   className?: string;
   /** Наружу — сам <input>, чтобы родитель мог вернуть в него фокус (LKWkalk-78x). */
   inputRef?: (el: HTMLInputElement | null) => void;
+  /** Уход фокуса из поля — для строки это «набор закончен» (erp-twu1s, Д3: показ блока отложен до него). */
+  onBlur?: () => void;
 }) {
   const tt = useT();
   const dp = useOptionalDataProvider();
@@ -157,6 +160,7 @@ export function ArticleCombobox({
           setQuery(e.target.value);
           setOpen(true);
         }}
+        onBlur={onBlur}
         onKeyDown={(e) => {
           if (!open || items.length === 0) return;
           if (e.key === 'ArrowDown') {
@@ -187,6 +191,9 @@ export function ArticleCombobox({
         <ul
           id={listId}
           role="listbox"
+          // Нажатие по пункту не уводит фокус из поля (erp-twu1s, Д3): иначе blur приходил бы раньше
+          // выбора, и значок блока строки мигал бы перед выбором каталожного артикула.
+          onMouseDown={(e) => e.preventDefault()}
           className="absolute z-20 mt-1 max-h-64 w-80 max-w-full overflow-auto rounded-ctl border border-line bg-card shadow-lg"
         >
           {items.map((s, i) => (

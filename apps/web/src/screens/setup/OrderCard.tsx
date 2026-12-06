@@ -46,6 +46,10 @@ export interface OrderCardProps {
   onNameRef?: (pid: string, el: HTMLInputElement | null) => void;
   /** То же для полей размеров строки (фокус при заблокированном расчёте в ERP). */
   onDimRef?: (pid: string, field: DimField, el: HTMLInputElement | null) => void;
+  /** erp-twu1s, Д3: строка, в поле артикула которой сейчас набирается название (только показ блока). */
+  editingPositionId?: string | null;
+  onEditStart?: (pid: string) => void;
+  onEditEnd?: () => void;
 }
 
 export function OrderCard({
@@ -71,6 +75,9 @@ export function OrderCard({
   onChipRef,
   onNameRef,
   onDimRef,
+  editingPositionId = null,
+  onEditStart,
+  onEditEnd,
 }: OrderCardProps) {
   const tt = useT();
   const erp = useHost().kind === 'erp';
@@ -179,6 +186,9 @@ export function OrderCard({
             chipRef={onChipRef ? (el) => onChipRef(p.id, el) : undefined}
             nameRef={onNameRef ? (el) => onNameRef(p.id, el) : undefined}
             dimRef={onDimRef ? (field, el) => onDimRef(p.id, field, el) : undefined}
+            editing={editingPositionId === p.id}
+            onEditStart={onEditStart && (() => onEditStart(p.id))}
+            onEditEnd={onEditEnd}
           />
         ))}
       </div>
