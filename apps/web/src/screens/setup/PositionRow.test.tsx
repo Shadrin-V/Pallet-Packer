@@ -7,7 +7,8 @@ import { LocaleProvider } from '../../i18n/LocaleContext';
 import { HostProvider, type Host } from '../../host/HostContext';
 import type { ErpSource } from '../../data/ErpSource';
 import { PositionRow } from './PositionRow';
-import { emptyOrder, emptyPosition, type PositionState } from './setupState';
+import { applySuggestion, emptyOrder, emptyPosition, type PositionState } from './setupState';
+import { POSITION_RULE_DEFAULTS } from '../../cargo/cargoRules';
 import { setupMessages } from './setupValidation';
 
 const vehicle: Vehicle = { id: 'v', name: 'v', length: 13620, width: 2480, height: 2700 };
@@ -192,8 +193,18 @@ describe('PositionRow — неполные правила каталога', () 
     expect(codes(after)).toContain('setup.msg.rulesMissing');
   });
 
-  it('выбор стандартной паллеты в поле артикула строки с неполными правилами: признак снят (замок проводки onPick, erp-y6tb9.17)', async () => {
-    const before = { ...row(), name: '' };
+  // Замок проводки onPick (erp-y6tb9.17): решение «снять признак» может зависеть от строки только здесь —
+  // applySuggestion строку не видит. Пять случаев без ручных правок, как в setupState.test.ts.
+  // временное решение, вопрос владельцу; гейт развилки 06.12
+  it.each([
+    ['только state', { nestingMode: 'sequential', rotation: 'full' }, ['state']],
+    ['только nestingMode', { state: 'entschachtelt', rotation: 'full' }, ['nestingMode']],
+    ['только rotation', { state: 'entschachtelt', nestingMode: 'sequential' }, ['rotation']],
+    ['всех трёх', {}, ['state', 'nestingMode', 'rotation']],
+    ['rules = undefined', undefined, ['state', 'nestingMode', 'rotation']],
+  ] as const)('выбор стандартной паллеты в поле артикула после каталожного без %s, без ручных правок: признак снят, правило = умолчание', async (_l, rules, missing) => {
+    const before = { ...emptyPosition(), ...applySuggestion({ itemCode: 'B', name: 'B', length: 1200, width: 800, height: 144, erpFields: [], origin: 'erp', rules }), name: '' } as PositionState;
+    expect(before.rulesMissing).toEqual(missing);
     const { onChange } = renderRow(before);
     await userEvent.type(screen.getByRole('combobox', { name: 'Artikel' }), 'E');
     await userEvent.click(await screen.findByRole('option', { name: /EPAL 1/ }));
@@ -202,6 +213,7 @@ describe('PositionRow — неполные правила каталога', () 
     const after = { ...before, ...patch };
     expect(after.rulesMissing).toBeUndefined();
     expect(codes(after)).not.toContain('setup.msg.rulesMissing');
+    for (const k of missing) expect(after[k]).toBe(POSITION_RULE_DEFAULTS[k]);
   });
 
   it('нецелый шаг вложения скрывает число штук', () => {
