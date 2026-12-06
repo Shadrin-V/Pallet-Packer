@@ -179,7 +179,7 @@ describe('RulesPanel — неполные правила каталога', () =
   it('после «Подтвердить правила»: превью с 2 в стопке, формула, сохранение доступно, подсказка ушла', async () => {
     const onChange = renderPanel(incomplete());
     await userEvent.click(screen.getByRole('button', { name: 'Подтвердить правила' }));
-    expect(onChange).toHaveBeenCalledWith({ rulesMissing: undefined });
+    expect(onChange).toHaveBeenCalledWith({ rulesMissing: undefined, rulesFrom: undefined });
     expect(screen.getByTestId('stack-result')).toHaveTextContent('2');
     expect(screen.getByText(/Формула/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Обновить артикул' })).toBeEnabled();

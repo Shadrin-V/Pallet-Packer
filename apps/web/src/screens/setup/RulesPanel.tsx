@@ -80,9 +80,11 @@ export function RulesPanel({ position: p, orderId, index, vehicle, onChange, onS
       // unset and the button keeps reading "save" instead of flipping to "update".
       // В ERP сохранённые у артикула габариты подтверждены: предложение из названия снимается, строка
       // помечается как «габариты у артикула» (макет, блок 3).
+      // Правила строки теперь — правила этой записи каталога (`rulesFrom`, erp-twu1s).
       if (saved)
         onChange({
           articleCode: saved.itemCode,
+          rulesFrom: saved.itemCode,
           locked: lockedFieldsFrom(saved.erpFields),
           unboundFromErp: undefined,
           ...(erp ? { dimsFromName: undefined, dimsFromCatalog: true as const } : {}),
@@ -129,7 +131,8 @@ export function RulesPanel({ position: p, orderId, index, vehicle, onChange, onS
             {tt('setup.rules.incompleteHint')}
           </p>
           <span>
-            <Button variant="ghost" onClick={() => onChange({ rulesMissing: undefined })}>
+            {/* Подтверждение снимает и правила «прежнего артикула» (`rulesFrom`, erp-twu1s): дальше они — решение человека. */}
+            <Button variant="ghost" onClick={() => onChange({ rulesMissing: undefined, rulesFrom: undefined })}>
               {tt('setup.rules.confirm')}
             </Button>
           </span>
