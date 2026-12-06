@@ -482,3 +482,56 @@ describe('loadSetup: старый черновик не получает отм�
     expect(setupMessages(loaded.orders, vehicle).map((m) => m.code)).not.toContain('setup.msg.rulesMissing');
   });
 });
+
+// erp-twu1s (план palette v3, задача В): `rulesFrom` — код артикула, чьи каталожные правила лежат в строке.
+// Ставит его ЛЮБОЙ вызов `catalogRulesPatch`: каталожная подсказка и строка рейса по обоим плечам условия
+// импорта (`dimensionsSource 'catalog'` или заданные `rules`), в том числе каталожная строка совсем без
+// правил. Пресет `standard` и ветка `stepsPatch` ключа не несут: пресет оставляет `rulesFrom` прежнего
+// артикула. Поле пока никто не читает (блок — задача Д), поэтому проверки — через имя свойства.
+describe('rulesFrom — origin of catalogue rules on a position (erp-twu1s)', () => {
+  const full = { state: 'entschachtelt', nestingMode: 'pairwise', rotation: 'yawOnly' } as const;
+  const catalogue = (origin: 'erp' | 'local', rules?: typeof full) =>
+    applySuggestion({ itemCode: 'A-1', name: 'Artikel A', length: 1200, width: 800, height: 144, erpFields: [], origin, rules });
+  const preset = () => applySuggestion({ name: 'EPAL 1', length: 1200, width: 800, height: 144, erpFields: [], origin: 'standard' });
+  const zone = (p: Partial<OrderPosition>): OrderZone =>
+    ({ orderId: 'PUR-ORD-1', positions: [{ itemCode: 'K-1', itemName: 'Artikel K', quantity: 1, dimensionsSource: 'catalog', ...p }] });
+
+  it.each(['erp', 'local'] as const)('catalogue pick (origin %s) sets rulesFrom = itemCode', (origin) => {
+    expect(catalogue(origin, full)).toHaveProperty('rulesFrom', 'A-1');
+  });
+
+  it('catalogue pick WITHOUT any rules also sets rulesFrom = itemCode (all three rules missing)', () => {
+    const patch = catalogue('erp');
+    expect(patch.rulesMissing).toEqual(['state', 'nestingMode', 'rotation']);
+    expect(patch).toHaveProperty('rulesFrom', 'A-1');
+  });
+
+  it('standard preset patch carries no rulesFrom key at all', () => {
+    expect(preset()).not.toHaveProperty('rulesFrom');
+  });
+
+  it('preset after a catalogue article: rulesFrom of that article stays on the row', () => {
+    const a = { ...emptyPosition(), ...catalogue('erp', full) } as PositionState;
+    const e = { ...a, ...preset() };
+    expect(e.articleCode).toBeUndefined();
+    expect(e).toHaveProperty('rulesFrom', 'A-1');
+  });
+
+  it('orderStateFromZone: catalogue line with rules → rulesFrom = itemCode', () => {
+    expect(orderStateFromZone(zone({ rules: full }), 0).positions[0]).toHaveProperty('rulesFrom', 'K-1');
+  });
+
+  it('orderStateFromZone: catalogue line WITHOUT any rules → rulesFrom = itemCode', () => {
+    const p = orderStateFromZone(zone({}), 0).positions[0];
+    expect(p.rulesMissing).toEqual(['state', 'nestingMode', 'rotation']);
+    expect(p).toHaveProperty('rulesFrom', 'K-1');
+  });
+
+  it('orderStateFromZone: "manual" line WITH rules (second arm of the condition) → rulesFrom = itemCode', () => {
+    expect(orderStateFromZone(zone({ dimensionsSource: 'manual', rules: full }), 0).positions[0]).toHaveProperty('rulesFrom', 'K-1');
+  });
+
+  it('orderStateFromZone: "manual" line without rules → no rulesFrom key', () => {
+    expect(orderStateFromZone(zone({ dimensionsSource: 'manual' }), 0).positions[0]).not.toHaveProperty('rulesFrom');
+  });
+});
