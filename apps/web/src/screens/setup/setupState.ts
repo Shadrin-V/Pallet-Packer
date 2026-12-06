@@ -45,6 +45,10 @@ export interface PositionState extends CargoFields {
    *  вручную или сохранена до появления этого поля. Номером рейса план подписывается, только если он
    *  стоит у ВСЕХ позиций черновика (`draftTrip`). */
   fromTrip?: string;
+  /** Код артикула, чьи каталожные правила сейчас лежат в строке (erp-twu1s). Ставит любой вызов
+   *  `catalogRulesPatch` — каталожная подсказка и каталожная строка рейса; пресет `standard` и набор
+   *  текста его не трогают. Снимает «Regeln bestätigen». */
+  rulesFrom?: string;
 }
 
 export interface OrderState {
@@ -171,7 +175,9 @@ export function orderStateFromZone(zone: OrderZone, colorIndex: number): OrderSt
     positions: zone.positions.map((p): PositionState => {
       const base: PositionState = {
         ...emptyPosition(),
-        ...(p.dimensionsSource === 'catalog' || p.rules !== undefined ? catalogRulesPatch(p.rules, p) : stepsPatch(p)),
+        ...(p.dimensionsSource === 'catalog' || p.rules !== undefined
+          ? { ...catalogRulesPatch(p.rules, p), rulesFrom: p.itemCode }
+          : stepsPatch(p)),
         name: p.itemName,
         articleCode: p.itemCode,
         ...(p.lineRef !== undefined ? { lineRef: p.lineRef } : {}),
@@ -312,8 +318,9 @@ export function lockedFieldsFrom(fields: readonly ArticleErpField[]): LockedFiel
 /** Apply a picked suggestion to a position: name, constructive fields, rules; quantity untouched.
  *  The dimensions now come from the picked article, so any origin mark of the old ones is cleared.
  *  Правила (erp-y6tb9.19): каталожный артикул перезаписывает их целиком (`catalogRulesPatch` — ничего не
- *  наследуется от прежней строки), пресет `standard` оставляет введённые правила и сбрасывает шаги и
- *  `rulesMissing` прежнего каталожного артикула (erp-y6tb9.17). */
+ *  наследуется от прежней строки) и ставит `rulesFrom` — свой код; пресет `standard` оставляет введённые
+ *  правила и сбрасывает шаги и `rulesMissing` прежнего каталожного артикула (erp-y6tb9.17), а ключа
+ *  `rulesFrom` не несёт: происхождение правил прежнего артикула остаётся в строке (erp-twu1s). */
 export function applySuggestion(s: ArticleSuggestion): Partial<PositionState> {
   return {
     articleCode: s.itemCode,
@@ -321,7 +328,9 @@ export function applySuggestion(s: ArticleSuggestion): Partial<PositionState> {
     length: s.length ?? '',
     width: s.width ?? '',
     height: s.height ?? '',
-    ...(s.origin === 'standard' ? { ...stepsPatch(s), rulesMissing: undefined } : catalogRulesPatch(s.rules, s)),
+    ...(s.origin === 'standard'
+      ? { ...stepsPatch(s), rulesMissing: undefined }
+      : { ...catalogRulesPatch(s.rules, s), rulesFrom: s.itemCode }),
     locked: lockedFieldsFrom(s.erpFields),
     unboundFromErp: undefined,
     dimsFromName: undefined,
