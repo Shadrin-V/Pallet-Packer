@@ -387,6 +387,46 @@ describe('applySuggestion: одна семантика правил (erp-y6tb9.1
     const p = orderStateFromZone({ orderId: 'PO-1', positions: [{ itemCode: 'A', itemName: 'A', quantity: 1, dimensionsSource: 'manual' }] }, 0).positions[0];
     expect(p.rulesMissing).toBeUndefined();
   });
+
+  // Замки erp-y6tb9.17 (поведение, которое нужно при любом исходе развилки о пресете). Исходная строка —
+  // строка заказа ERP с неполными правилами каталога (`orderStateFromZone`), а не `applySuggestion`:
+  // так предусловие не зависит от той ветки `applySuggestion`, которую замки стерегут.
+  const incompleteRow = (rules: Record<string, string>) => orderStateFromZone({ orderId: 'PO-1', positions: [{
+    itemCode: 'X', itemName: 'X', quantity: 1, length: 1200, width: 800, height: 144, dimensionsSource: 'catalog',
+    rules: rules as never,
+  }] }, 0).positions[0];
+  const codes = (p: PositionState) => setupMessages([{ ...emptyOrder(1), positions: [p] }], vehicle).map((m) => m.code);
+
+  it('замок: неполный каталожный → полный каталожный артикул — прежний rulesMissing снят, ошибки правил нет', () => {
+    const x = incompleteRow({ nestingMode: 'pairwise', rotation: 'yawOnly' });
+    expect(x.rulesMissing).toEqual(['state']);
+    const c = { ...x, ...applySuggestion({ itemCode: 'C', name: 'C', length: 1200, width: 800, height: 144, erpFields: [], origin: 'erp', rules: full }) } as PositionState;
+    expect(c.rulesMissing).toBeUndefined();
+    expect(completenessIssues(c)).not.toContain('rulesMissing');
+    expect(codes(c)).not.toContain('setup.msg.rulesMissing');
+  });
+
+  it('замок: неполный каталожный → другой неполный каталожный — список заменён списком нового артикула', () => {
+    const x = incompleteRow({ nestingMode: 'pairwise', rotation: 'yawOnly' });
+    expect(x.rulesMissing).toEqual(['state']);
+    // Новый артикул лишён других правил: «остался старый» = ['state'], «объединены» = все три, «заменён» = эти два.
+    const d = { ...x, ...applySuggestion({ itemCode: 'D', name: 'D', length: 1200, width: 800, height: 144, erpFields: [], origin: 'erp', rules: { state: 'entschachtelt' } }) } as PositionState;
+    expect(d.rulesMissing).toEqual(['nestingMode', 'rotation']);
+    expect(codes(d)).toContain('setup.msg.rulesMissing');
+  });
+
+  it('замок: стандартная паллета после вложенного груза — шаги пусты, stepInvalid остаётся', () => {
+    const n = { ...emptyPosition(), ...applySuggestion({
+      itemCode: 'N', name: 'N', length: 1200, width: 800, height: 144, nestStepPairwise: 20, erpFields: [], origin: 'erp',
+      rules: { state: 'verschachtelt', nestingMode: 'pairwise', rotation: 'yawOnly' },
+    }) } as PositionState;
+    expect(completenessIssues(n)).toEqual([]);
+    const e = { ...n, ...applySuggestion({ name: 'EPAL 1', length: 1200, width: 800, height: 144, erpFields: [], origin: 'standard' }) } as PositionState;
+    expect(e.state).toBe('verschachtelt');
+    expect(e.nestStepPairwise).toBe('');
+    expect(completenessIssues(e)).toContain('stepInvalid');
+    expect(codes(e)).toContain('setup.msg.stepInvalid');
+  });
 });
 
 describe('loadSetup: старый черновик не получает отметку неполноты (решение 3)', () => {
