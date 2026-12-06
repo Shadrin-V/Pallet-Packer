@@ -8,7 +8,7 @@ import { LocaleProvider } from '../../i18n/LocaleContext';
 import { HostProvider, type Host } from '../../host/HostContext';
 import type { ErpSource } from '../../data/ErpSource';
 import { PositionRow } from './PositionRow';
-import { applySuggestion, emptyOrder, emptyPosition, type PositionState } from './setupState';
+import { applySuggestion, emptyOrder, emptyPosition, rulesBlock, type PositionState } from './setupState';
 import { POSITION_RULE_DEFAULTS, completenessIssues } from '../../cargo/cargoRules';
 import { RulesPanel } from './RulesPanel';
 import { setupMessages } from './setupValidation';
@@ -195,16 +195,18 @@ describe('PositionRow — неполные правила каталога', () 
     expect(codes(after)).toContain('setup.msg.rulesMissing');
   });
 
-  // Замок проводки onPick (erp-y6tb9.17): решение «снять признак» может зависеть от строки только здесь —
-  // applySuggestion строку не видит. Пять случаев без ручных правок, как в setupState.test.ts.
-  // временное решение, вопрос владельцу; гейт развилки 06.12
+  // Замок проводки onPick (erp-y6tb9.17), пять случаев без ручных правок, как в setupState.test.ts. Решение
+  // владельца «в» (erp-twu1s): rulesMissing снимается, но строка под блоком rulesUnconfirmed до подтверждения.
+  // Тест статичный — в момент выбора у строки ещё `articleCode 'B'`; живой порядок «нажатие → выбор»
+  // проверяет SetupScreen.paletteConfirm.test.tsx. Мутант М-м («блок решается в onPick по articleCode»)
+  // здесь ЗЕЛЁНЫЙ — так задумано, его убивает Б1 того файла.
   it.each([
     ['только state', { nestingMode: 'sequential', rotation: 'full' }, ['state']],
     ['только nestingMode', { state: 'entschachtelt', rotation: 'full' }, ['nestingMode']],
     ['только rotation', { state: 'entschachtelt', nestingMode: 'sequential' }, ['rotation']],
     ['всех трёх', {}, ['state', 'nestingMode', 'rotation']],
     ['rules = undefined', undefined, ['state', 'nestingMode', 'rotation']],
-  ] as const)('выбор стандартной паллеты в поле артикула после каталожного без %s, без ручных правок: признак снят, правило = умолчание', async (_l, rules, missing) => {
+  ] as const)('выбор стандартной паллеты в поле артикула после каталожного без %s, без ручных правок: rulesMissing снят, правило = умолчание, блок rulesUnconfirmed', async (_l, rules, missing) => {
     const before = { ...emptyPosition(), ...applySuggestion({ itemCode: 'B', name: 'B', length: 1200, width: 800, height: 144, erpFields: [], origin: 'erp', rules }), name: '' } as PositionState;
     expect(before.rulesMissing).toEqual(missing);
     const { onChange } = renderRow(before);
@@ -212,9 +214,12 @@ describe('PositionRow — неполные правила каталога', () 
     await userEvent.click(await screen.findByRole('option', { name: /EPAL 1/ }));
     const patch = onChange.mock.lastCall![0] as Partial<PositionState>;
     expect(patch.name).toBe('EPAL 1');
+    expect(patch).not.toHaveProperty('rulesFrom');
     const after = { ...before, ...patch };
     expect(after.rulesMissing).toBeUndefined();
+    expect(after.rulesFrom).toBe('B');
     expect(codes(after)).not.toContain('setup.msg.rulesMissing');
+    expect(codes(after)).toContain('setup.msg.rulesUnconfirmed');
     for (const k of missing) expect(after[k]).toBe(POSITION_RULE_DEFAULTS[k]);
   });
 
@@ -225,19 +230,23 @@ describe('PositionRow — неполные правила каталога', () 
   }) } as PositionState);
   const RULE_KEYS = ['state', 'nestingMode', 'rotation', 'maxNested', 'maxTiers', 'allowUnpairedTop', 'forkAccess', 'forkAxis'] as const;
 
-  // сегодняшнее поведение; вопрос владельцу „Паллета после артикула: а / б / в“; гейт кода 06.12
-  it('замок (2г): полный каталожный X → свой текст в поле артикула — правила, шаги и размеры X остаются, rulesMissing нет', async () => {
+  // Слово владельца «а» (erp-twu1s): свой текст тоже просит подтверждения. Здесь — состояние после нажатия;
+  // значок — только после выхода из поля (Б16 / Т7 в SetupScreen.paletteConfirm.test.tsx).
+  it('замок (2г): полный каталожный X → свой текст в поле артикула — правила, шаги и размеры X остаются, rulesMissing нет, блок переноса rulesUnconfirmed', async () => {
     const before = fullX();
     expect(before.rulesMissing).toBeUndefined();
     const { onChange } = renderRow(before);
     await userEvent.type(screen.getByRole('combobox', { name: 'Artikel' }), 'Y');
     const patch = onChange.mock.lastCall![0] as Partial<PositionState>;
     expect(patch.name).toBe('XY');
+    expect(patch).not.toHaveProperty('rulesFrom');
     const after = { ...before, ...patch };
     for (const k of RULE_KEYS) expect(after[k]).toEqual(before[k]);
     expect([after.nestStepPairwise, after.nestStepSequential]).toEqual([20, 30]);
     expect([after.length, after.width, after.height]).toEqual([1200, 800, 144]);
     expect(after.rulesMissing).toBeUndefined();
+    expect(after.rulesFrom).toBe('X');
+    expect(rulesBlock(after)).toBe('rulesUnconfirmed');
   });
 
   it('замок (4г): вложенный груз с шагами > 0 → свой текст — шаги остаются, stepInvalid нет', async () => {
@@ -252,9 +261,9 @@ describe('PositionRow — неполные правила каталога', () 
     expect(codes(after)).not.toContain('setup.msg.stepInvalid');
   });
 
-  // Правка в панели список rulesMissing не трогает (снимает только кнопка, RulesPanel.tsx:132).
-  // сегодняшнее поведение; вопрос владельцу „Паллета после артикула: а / б / в“; гейт кода 06.12
-  it('замок (3в-ручная): недостающее state поправлено в панели — признак остаётся; затем стандартная паллета — признак снят, ручное значение осталось', async () => {
+  // Правка в панели не трогает ни rulesMissing, ни rulesFrom (снимает только кнопка «Regeln bestätigen»).
+  // Решение владельца «в» (erp-twu1s): после паллеты rulesMissing снят, но строка под блоком rulesUnconfirmed.
+  it('замок (3в-ручная): недостающее state поправлено в панели — признак остаётся; затем стандартная паллета — rulesMissing снят, ручное значение осталось, блок rulesUnconfirmed', async () => {
     const b = { ...emptyPosition(), ...applySuggestion({
       itemCode: 'B', name: 'B', length: 1200, width: 800, height: 144, nestStepPairwise: 20, erpFields: [], origin: 'erp',
       rules: { nestingMode: 'pairwise', rotation: 'yawOnly' },
@@ -266,6 +275,7 @@ describe('PositionRow — неполные правила каталога', () 
     await userEvent.click(within(screen.getByRole('group', { name: 'Verschachtelung' })).getByRole('button', { name: 'Ver' }));
     const panelPatch = panelChange.mock.lastCall![0] as Partial<PositionState>;
     expect(panelPatch).not.toHaveProperty('rulesMissing');
+    expect(panelPatch).not.toHaveProperty('rulesFrom');
     const edited = { ...b, ...panelPatch };
     expect(edited.state).toBe('verschachtelt');
     expect(edited.rulesMissing).toEqual(['state']);
@@ -274,6 +284,8 @@ describe('PositionRow — неполные правила каталога', () 
     expect(e.rulesMissing).toBeUndefined();
     expect(e.state).toBe('verschachtelt');
     expect(codes(e)).not.toContain('setup.msg.rulesMissing');
+    expect(rulesBlock(e)).toBe('rulesUnconfirmed');
+    expect(codes(e)).toContain('setup.msg.rulesUnconfirmed');
   });
 
   it('нецелый шаг вложения скрывает число штук', () => {

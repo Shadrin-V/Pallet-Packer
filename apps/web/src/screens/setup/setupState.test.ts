@@ -330,7 +330,9 @@ describe('applySuggestion: одна семантика правил (erp-y6tb9.1
     expect(b.allowUnpairedTop).toBe(false);
   });
 
-  it('пресет standard (EPAL) после A: правила A остаются, шаги пусты', () => {
+  // erp-twu1s (задача Е): «паллета ничего не требует» больше неправда — правила A остаются, но строка
+  // под блоком переноса, пока их не подтвердят.
+  it('пресет standard (EPAL) после A: правила A остаются, шаги пусты, строка под блоком переноса (rulesFrom A)', () => {
     const a = A();
     const e = { ...a, ...applySuggestion({ name: 'EPAL 1', length: 1200, width: 800, height: 144, erpFields: [], origin: 'standard' }) };
     for (const k of ['state', 'nestingMode', 'rotation', 'maxTiers', 'maxNested', 'forkAccess', 'forkAxis', 'allowUnpairedTop'] as const)
@@ -338,11 +340,15 @@ describe('applySuggestion: одна семантика правил (erp-y6tb9.1
     expect(e.nestStepPairwise).toBe('');
     expect(e.nestStepSequential).toBe('');
     expect(e.rulesMissing).toBeUndefined();
+    expect(e.rulesFrom).toBe('A');
+    expect(rulesCarriedOver(e)).toBe(true);
+    expect(rulesBlock(e)).toBe('rulesUnconfirmed');
   });
 
   // erp-y6tb9.17: тест выше стартует с артикула с ПОЛНЫМИ правилами — у него `rulesMissing` и так нет,
   // и признак, оставшийся от прежнего артикула, он не ловит. Здесь старт — каталожный артикул без `state`.
-  it('пресет standard после каталожного артикула с неполными правилами: признак снят, введённые правила остаются', () => {
+  // erp-twu1s (задача Е): rulesMissing снимается, но строка заблокирована другим кодом — rulesUnconfirmed.
+  it('пресет standard после каталожного артикула с неполными правилами: rulesMissing снят, введённые правила остаются, блок — rulesUnconfirmed', () => {
     const { state: _drop, ...partial } = full;
     const b = { ...emptyPosition(), ...applySuggestion({ itemCode: 'B', name: 'B', length: 1200, width: 800, height: 144, erpFields: [], origin: 'erp', rules: partial }) } as PositionState;
     expect(b.rulesMissing).toEqual(['state']);
@@ -353,7 +359,10 @@ describe('applySuggestion: одна семантика правил (erp-y6tb9.1
     const e = { ...typed, ...applySuggestion({ name: 'EPAL 1', length: 1200, width: 800, height: 144, erpFields: [], origin: 'standard' }) } as PositionState;
     expect(e.rulesMissing).toBeUndefined();
     expect(completenessIssues(e)).not.toContain('rulesMissing');
-    expect(setupMessages([{ ...emptyOrder(1), positions: [e] }], vehicle).map((m) => m.code)).not.toContain('setup.msg.rulesMissing');
+    expect(rulesBlock(e)).toBe('rulesUnconfirmed');
+    const msgCodes = setupMessages([{ ...emptyOrder(1), positions: [e] }], vehicle).map((m) => m.code);
+    expect(msgCodes).not.toContain('setup.msg.rulesMissing');
+    expect(msgCodes).toContain('setup.msg.rulesUnconfirmed');
     for (const k of ['state', 'nestingMode', 'rotation', 'maxTiers', 'maxNested', 'forkAccess', 'forkAxis', 'allowUnpairedTop'] as const)
       expect(e[k]).toEqual(typed[k]);
   });
@@ -430,8 +439,9 @@ describe('applySuggestion: одна семантика правил (erp-y6tb9.1
   });
 
   // (2в) :332–340 этого не закрепляет полностью: у A state/nestingMode/rotation — умолчания, шагов нет.
-  // сегодняшнее поведение; вопрос владельцу „Паллета после артикула: а / б / в“; гейт кода 06.12
-  it('замок (2в): полный каталожный X с неумолчательными правилами → стандартная паллета — все восемь правил X остаются, шаги очищены, rulesMissing нет', () => {
+  // Решение владельца «в» (erp-twu1s): правила X остаются, но до подтверждения строка под блоком переноса;
+  // «без пометки» больше неправда. Живой порядок «нажатие → выбор» — SetupScreen.paletteConfirm.test.tsx.
+  it('замок (2в): полный каталожный X с неумолчательными правилами → стандартная паллета — все восемь правил X остаются, шаги очищены, блок переноса (rulesFrom X)', () => {
     const xRules = {
       state: 'verschachtelt', nestingMode: 'sequential', rotation: 'full', maxNested: 5, maxTiers: 3,
       allowUnpairedTop: true, forkAccess: 'twoSides', forkAxis: 'width',
@@ -451,22 +461,25 @@ describe('applySuggestion: одна семантика правил (erp-y6tb9.1
     for (const k of keys) expect(e[k]).toEqual(xRules[k]);
     expect([e.nestStepPairwise, e.nestStepSequential]).toEqual(['', '']);
     expect(e.rulesMissing).toBeUndefined();
+    expect(e.rulesFrom).toBe('X');
+    expect(rulesBlock(e)).toBe('rulesUnconfirmed');
   });
 
-  // Пресет без ручных правок снимает признак, и в расчёт идёт умолчание недостававшего правила.
-  // временное решение, вопрос владельцу; гейт развилки 06.12
+  // Пресет без ручных правок снимает rulesMissing, недостававшее правило — умолчание; но в расчёт оно без
+  // подтверждения не идёт: строка под блоком rulesUnconfirmed (решение владельца «в», erp-twu1s).
   it.each([
     ['только state', { nestingMode: 'sequential', rotation: 'full' }, ['state']],
     ['только nestingMode', { state: 'entschachtelt', rotation: 'full' }, ['nestingMode']],
     ['только rotation', { state: 'entschachtelt', nestingMode: 'sequential' }, ['rotation']],
     ['всех трёх', {}, ['state', 'nestingMode', 'rotation']],
     ['rules = undefined', undefined, ['state', 'nestingMode', 'rotation']],
-  ] as const)('стандартная паллета после каталожного артикула без %s, без ручных правок: признак снят, правило = умолчание', (_l, rules, missing) => {
+  ] as const)('стандартная паллета после каталожного артикула без %s, без ручных правок: rulesMissing снят, правило = умолчание, блок rulesUnconfirmed до подтверждения', (_l, rules, missing) => {
     const b = { ...emptyPosition(), ...applySuggestion({ itemCode: 'B', name: 'B', length: 1200, width: 800, height: 144, erpFields: [], origin: 'erp', rules }) } as PositionState;
     expect(b.rulesMissing).toEqual(missing);
     const e = { ...b, ...applySuggestion({ name: 'EPAL 1', length: 1200, width: 800, height: 144, erpFields: [], origin: 'standard' }) } as PositionState;
     expect(e.rulesMissing).toBeUndefined();
     expect(codes(e)).not.toContain('setup.msg.rulesMissing');
+    expect(codes(e)).toContain('setup.msg.rulesUnconfirmed');
     for (const k of missing) expect(e[k]).toBe(POSITION_RULE_DEFAULTS[k]);
   });
 });
