@@ -428,6 +428,30 @@ describe('applySuggestion: одна семантика правил (erp-y6tb9.1
     expect(codes(e)).toContain('setup.msg.stepInvalid');
   });
 
+  // (2в) :332–340 этого не закрепляет полностью: у A state/nestingMode/rotation — умолчания, шагов нет.
+  // сегодняшнее поведение; вопрос владельцу „Паллета после артикула: а / б / в“; гейт кода 06.12
+  it('замок (2в): полный каталожный X с неумолчательными правилами → стандартная паллета — все восемь правил X остаются, шаги очищены, rulesMissing нет', () => {
+    const xRules = {
+      state: 'verschachtelt', nestingMode: 'sequential', rotation: 'full', maxNested: 5, maxTiers: 3,
+      allowUnpairedTop: true, forkAccess: 'twoSides', forkAxis: 'width',
+    } as const;
+    const x = { ...emptyPosition(), ...applySuggestion({
+      itemCode: 'X', name: 'X', length: 1200, width: 800, height: 144, nestStepPairwise: 20, nestStepSequential: 30,
+      erpFields: [], origin: 'erp', rules: xRules,
+    }) } as PositionState;
+    const keys = ['state', 'nestingMode', 'rotation', 'maxNested', 'maxTiers', 'allowUnpairedTop', 'forkAccess', 'forkAxis'] as const;
+    for (const k of keys) {
+      expect(x[k]).toEqual(xRules[k]);
+      expect(x[k]).not.toEqual((POSITION_RULE_DEFAULTS as Record<string, unknown>)[k]);
+    }
+    expect([x.nestStepPairwise, x.nestStepSequential]).toEqual([20, 30]);
+    expect(x.rulesMissing).toBeUndefined();
+    const e = { ...x, ...applySuggestion({ name: 'EPAL 1', length: 1200, width: 800, height: 144, erpFields: [], origin: 'standard' }) } as PositionState;
+    for (const k of keys) expect(e[k]).toEqual(xRules[k]);
+    expect([e.nestStepPairwise, e.nestStepSequential]).toEqual(['', '']);
+    expect(e.rulesMissing).toBeUndefined();
+  });
+
   // Пресет без ручных правок снимает признак, и в расчёт идёт умолчание недостававшего правила.
   // временное решение, вопрос владельцу; гейт развилки 06.12
   it.each([

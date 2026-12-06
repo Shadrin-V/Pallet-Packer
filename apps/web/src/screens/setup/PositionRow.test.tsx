@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Vehicle } from '@shadrin-v/engine';
 import type { ErpSession } from '@shadrin-v/contracts';
@@ -8,7 +8,8 @@ import { HostProvider, type Host } from '../../host/HostContext';
 import type { ErpSource } from '../../data/ErpSource';
 import { PositionRow } from './PositionRow';
 import { applySuggestion, emptyOrder, emptyPosition, type PositionState } from './setupState';
-import { POSITION_RULE_DEFAULTS } from '../../cargo/cargoRules';
+import { POSITION_RULE_DEFAULTS, completenessIssues } from '../../cargo/cargoRules';
+import { RulesPanel } from './RulesPanel';
 import { setupMessages } from './setupValidation';
 
 const vehicle: Vehicle = { id: 'v', name: 'v', length: 13620, width: 2480, height: 2700 };
@@ -214,6 +215,64 @@ describe('PositionRow — неполные правила каталога', () 
     expect(after.rulesMissing).toBeUndefined();
     expect(codes(after)).not.toContain('setup.msg.rulesMissing');
     for (const k of missing) expect(after[k]).toBe(POSITION_RULE_DEFAULTS[k]);
+  });
+
+  const fullX = (): PositionState => ({ ...emptyPosition(), ...applySuggestion({
+    itemCode: 'X', name: 'X', length: 1200, width: 800, height: 144, nestStepPairwise: 20, nestStepSequential: 30,
+    erpFields: [], origin: 'erp',
+    rules: { state: 'verschachtelt', nestingMode: 'sequential', rotation: 'full', maxNested: 5, maxTiers: 3, allowUnpairedTop: true, forkAccess: 'twoSides', forkAxis: 'width' },
+  }) } as PositionState);
+  const RULE_KEYS = ['state', 'nestingMode', 'rotation', 'maxNested', 'maxTiers', 'allowUnpairedTop', 'forkAccess', 'forkAxis'] as const;
+
+  // сегодняшнее поведение; вопрос владельцу „Паллета после артикула: а / б / в“; гейт кода 06.12
+  it('замок (2г): полный каталожный X → свой текст в поле артикула — правила, шаги и размеры X остаются, rulesMissing нет', async () => {
+    const before = fullX();
+    expect(before.rulesMissing).toBeUndefined();
+    const { onChange } = renderRow(before);
+    await userEvent.type(screen.getByRole('combobox', { name: 'Artikel' }), 'Y');
+    const patch = onChange.mock.lastCall![0] as Partial<PositionState>;
+    expect(patch.name).toBe('XY');
+    const after = { ...before, ...patch };
+    for (const k of RULE_KEYS) expect(after[k]).toEqual(before[k]);
+    expect([after.nestStepPairwise, after.nestStepSequential]).toEqual([20, 30]);
+    expect([after.length, after.width, after.height]).toEqual([1200, 800, 144]);
+    expect(after.rulesMissing).toBeUndefined();
+  });
+
+  it('замок (4г): вложенный груз с шагами > 0 → свой текст — шаги остаются, stepInvalid нет', async () => {
+    const before = fullX();
+    expect(completenessIssues(before)).not.toContain('stepInvalid');
+    const { onChange } = renderRow(before);
+    await userEvent.type(screen.getByRole('combobox', { name: 'Artikel' }), 'Y');
+    const after = { ...before, ...(onChange.mock.lastCall![0] as Partial<PositionState>) };
+    expect(after.state).toBe('verschachtelt');
+    expect([after.nestStepPairwise, after.nestStepSequential]).toEqual([20, 30]);
+    expect(completenessIssues(after)).not.toContain('stepInvalid');
+    expect(codes(after)).not.toContain('setup.msg.stepInvalid');
+  });
+
+  // Правка в панели список rulesMissing не трогает (снимает только кнопка, RulesPanel.tsx:132).
+  // сегодняшнее поведение; вопрос владельцу „Паллета после артикула: а / б / в“; гейт кода 06.12
+  it('замок (3в-ручная): недостающее state поправлено в панели — признак остаётся; затем стандартная паллета — признак снят, ручное значение осталось', async () => {
+    const b = { ...emptyPosition(), ...applySuggestion({
+      itemCode: 'B', name: 'B', length: 1200, width: 800, height: 144, nestStepPairwise: 20, erpFields: [], origin: 'erp',
+      rules: { nestingMode: 'pairwise', rotation: 'yawOnly' },
+    }) } as PositionState;
+    expect(b.rulesMissing).toEqual(['state']);
+    expect(b.state).toBe(POSITION_RULE_DEFAULTS.state);
+    const panelChange = vi.fn();
+    render(<LocaleProvider initial="de"><RulesPanel position={b} orderId="SO-1" index={0} vehicle={vehicle} onChange={panelChange} onSaveArticle={async () => undefined} /></LocaleProvider>);
+    await userEvent.click(within(screen.getByRole('group', { name: 'Verschachtelung' })).getByRole('button', { name: 'Ver' }));
+    const panelPatch = panelChange.mock.lastCall![0] as Partial<PositionState>;
+    expect(panelPatch).not.toHaveProperty('rulesMissing');
+    const edited = { ...b, ...panelPatch };
+    expect(edited.state).toBe('verschachtelt');
+    expect(edited.rulesMissing).toEqual(['state']);
+    expect(codes(edited)).toContain('setup.msg.rulesMissing');
+    const e = { ...edited, ...applySuggestion({ name: 'EPAL 1', length: 1200, width: 800, height: 144, erpFields: [], origin: 'standard' }) } as PositionState;
+    expect(e.rulesMissing).toBeUndefined();
+    expect(e.state).toBe('verschachtelt');
+    expect(codes(e)).not.toContain('setup.msg.rulesMissing');
   });
 
   it('нецелый шаг вложения скрывает число штук', () => {
