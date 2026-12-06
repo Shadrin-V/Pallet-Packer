@@ -11,11 +11,12 @@
 // хосте ERP, ввод идёт через `userEvent.type` в поле артикула → появление опции → клик. Первый тест файла
 // — самопроверка обвязки: после набора буквы и ДО выбора у строки в черновике `articleCode` уже снят.
 //
-// Утверждения — только ПОСЛЕ выбора подсказки, нажатия кнопки или сохранения. Состояние значка и блока
-// во время набора и после своего текста без выбора здесь не утверждается: это ждёт решения владельца.
-// Тесты Б1–Б14 — по таблице «Задача Б» плана palette_bestaetigen v2, плюс условия повторной проверки плана:
-// Б8б (каталожная строка совсем без правил), Б13б (старый черновик с rulesMissing), Б14 через «E» → EPAL 1,
-// один тест узкого режима (drawer). До кода часть из них красная.
+// Утверждения — только ПОСЛЕ выбора подсказки, нажатия кнопки, сохранения или выхода из поля
+// (`userEvent.tab()`, свой текст — Б16–Б18). Состояние значка и блока во время набора здесь не
+// утверждается: способ определения «закончил ввод» решается отдельно.
+// Тесты Б1–Б18 — по таблице «Задача Б» плана palette_bestaetigen v3 (Б8б — каталожная строка совсем без
+// правил, Б13б — старый черновик с rulesMissing, Б14 — обычная сборка, Б15 — узкий экран). До кода часть
+// из них красная.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -189,6 +190,7 @@ async function pressCalculate(): Promise<number> {
 async function expectBlocked(code: BlockCode = RULES_UNCONFIRMED) {
   expect(chipEl(), 'обвязка: панель открыта на этой строке').toHaveAttribute('aria-expanded', 'true');
   expect(within(rowEl()).queryAllByTestId('rules-missing-mark'), 'блок: значок ⚠ у строки').toHaveLength(1);
+  expect(within(rowEl()).queryAllByTestId('rules-missing-hint'), 'блок: строка ⓘ под строкой').toHaveLength(1);
   expect(within(chipEl()).queryByText('↕ —'), 'блок: в чипе «↕ —»').not.toBeNull();
   expect(within(chipEl()).queryByLabelText(/pro Stapel$/), 'блок: числа штук в чипе нет').toBeNull();
   expect(within(panelEl()).queryByTestId('stack-result'), 'блок: результата укладки в панели нет').toBeNull();
@@ -203,6 +205,7 @@ async function expectBlocked(code: BlockCode = RULES_UNCONFIRMED) {
 async function expectFree() {
   expect(chipEl(), 'обвязка: панель открыта на этой строке').toHaveAttribute('aria-expanded', 'true');
   expect(within(rowEl()).queryAllByTestId('rules-missing-mark'), 'свободна: значка ⚠ у строки нет').toHaveLength(0);
+  expect(within(rowEl()).queryAllByTestId('rules-missing-hint'), 'свободна: строки ⓘ под строкой нет').toHaveLength(0);
   expect(within(chipEl()).queryByText('↕ —'), 'свободна: «↕ —» в чипе нет').toBeNull();
   expect(within(chipEl()).queryByLabelText(/pro Stapel$/), 'свободна: число штук в чипе есть').not.toBeNull();
   expect(within(panelEl()).queryByTestId('stack-result'), 'свободна: результат укладки в панели есть').not.toBeNull();
@@ -401,11 +404,12 @@ describe('SetupScreen in ERP — standard pallet after a catalogue article (erp-
     await expectFree();
   });
 
-  // В сборке для ERP неразмещаемая строка строкой не рисуется (свой список, поля артикула нет); набрать
-  // в ней можно только в обычной сборке, где такой заказ — обычная карточка (SetupScreen.erpZone.test.tsx,
-  // «обычная сборка: такой заказ рисуется карточкой»). Там и проверяется: неразмещаемая строка с
-  // каталожными правилами после «E» → EPAL 1 значка и кода блока не получает.
-  it('(Б14) unplaceable trip row with catalogue rules → "E" → EPAL 1: no mark, no block message', async () => {
+  // В сборке для ERP неразмещаемая строка строкой не рисуется (OrderCard.tsx отфильтровывает её в отдельный
+  // список, поля артикула нет); набрать в ней можно только в обычной сборке, где такой заказ — обычная
+  // карточка (SetupScreen.erpZone.test.tsx, «обычная сборка: такой заказ рисуется карточкой»). Там и
+  // проверяется: неразмещаемая строка с каталожными правилами после «E» → EPAL 1 значка, строки ⓘ и кода
+  // блока не получает.
+  it('(Б14) ordinary build: unplaceable trip row with catalogue rules → "E" → EPAL 1: no mark, no ⓘ line, no block message', async () => {
     renderSetupErp([orderStateFromZone(xZone({
       quantity: 0, sourceQuantity: 3.5, uom: 'Cubic Meter', unplaceable: 'ERR_LINE_UNIT_NOT_PIECES',
     }), 0)], { host: 'standalone' });
@@ -415,27 +419,59 @@ describe('SetupScreen in ERP — standard pallet after a catalogue article (erp-
     expect(u.unplaceable, 'обвязка: строка неразмещаемая').toBe('ERR_LINE_UNIT_NOT_PIECES');
     expect(u.name, 'обвязка: паллета выбрана в этой строке').toBe('EPAL 1');
     expect(within(rowEl()).queryAllByTestId('rules-missing-mark'), 'значка ⚠ у строки нет').toHaveLength(0);
+    expect(within(rowEl()).queryAllByTestId('rules-missing-hint'), 'строки ⓘ под строкой нет').toHaveLength(0);
     const codes = setupMessages(d.orders, d.vehicle)
       .filter((m) => m.where?.positionId === u.id)
       .map((m) => m.code as string);
     expect(codes.filter((c) => c === RULES_UNCONFIRMED || c === RULES_MISSING), 'кода блока нет').toEqual([]);
   });
 
-  it('(narrow) drawer layout: X → "E" → EPAL 1 → blocked; "Regeln bestätigen" is reachable in the drawer and frees the row', async () => {
+  it('(Б15) narrow screen (drawer): X → "E" → EPAL 1 → blocked, "Berechnen" opens the drawer; "Regeln bestätigen" there is visible and frees the row', async () => {
     narrow();
     renderSetupErp([orderStateFromZone(xZone(), 0)]);
     await typeAndPick(/^EPAL 1/);
-    // Выбор подсказки сам открывает панель строки (PositionRow.tsx, onPick → onSelect): в узком режиме — drawer.
-    const drawer = screen.getByRole('dialog', { name: 'Regeln' });
-    expect(within(rowEl()).queryAllByTestId('rules-missing-mark'), 'блок: значок ⚠ у строки').toHaveLength(1);
-    expect(blockCodes(), 'блок: ровно один код блока у строки').toEqual([RULES_UNCONFIRMED]);
-    expect(within(drawer).queryByTestId('stack-result'), 'блок: результата укладки в панели нет').toBeNull();
-    expect(saveButton(), 'блок: сохранение в каталог закрыто').toBeDisabled();
-    const confirm = within(drawer).queryByRole('button', { name: 'Regeln bestätigen' });
-    expect(confirm, 'кнопка «Regeln bestätigen» достижима в drawer').not.toBeNull();
+    // Выбор подсказки сам открывает панель строки (PositionRow.tsx, onPick → onSelect) — в узком режиме drawer.
+    // expectBlocked закрывает его чипом и жмёт «Berechnen»: при блоке тот снова открывает drawer строки (goTo).
+    await expectBlocked(RULES_UNCONFIRMED);
+    const drawer = screen.queryByRole('dialog', { name: 'Regeln' });
+    expect(drawer, 'узкий экран: «Berechnen» открыл drawer строки').not.toBeNull();
+    const confirm = within(drawer!).queryByRole('button', { name: 'Regeln bestätigen' });
+    expect(confirm, 'узкий экран: «Regeln bestätigen» в drawer видна').not.toBeNull();
+    expect(confirm).toBeVisible();
     await userEvent.click(confirm!);
-    expect(within(rowEl()).queryAllByTestId('rules-missing-mark'), 'после кнопки значка нет').toHaveLength(0);
-    expect(blockCodes(), 'после кнопки кодов блока нет').toEqual([]);
-    expect(saveButton(), 'после кнопки сохранение открыто').toBeEnabled();
+    await expectFree();
+  });
+
+  // Свой текст вместо артикула (слово владельца: тоже просит подтверждения). Утверждения — только после
+  // выхода из поля (`userEvent.tab()`); панель строки сотрудник открывает чипом.
+  async function editNameAndLeave(keys: string) {
+    const input = articleInput();
+    await userEvent.type(input, keys, { initialSelectionStart: input.value.length, initialSelectionEnd: input.value.length });
+    await userEvent.tab();
+    expect(articleInput(), 'обвязка: фокус ушёл из поля артикула').not.toHaveFocus();
+    await userEvent.click(chipEl());
+  }
+
+  it('(Б16) own text: X → "Y" appended to the name (no pick) → leave the field: blocked with rulesUnconfirmed, mark and ⓘ shown', async () => {
+    renderSetupErp([orderStateFromZone(xZone(), 0)]);
+    await editNameAndLeave('Y');
+    expect(draftRow().name).toBe('Palette XY');
+    await expectBlocked(RULES_UNCONFIRMED);
+  });
+
+  it('(Б17) own text: X → "Y" → erased back to the name of X (no pick) → leave the field: still blocked (typing does not re-bind)', async () => {
+    renderSetupErp([orderStateFromZone(xZone(), 0)]);
+    await editNameAndLeave('Y{Backspace}');
+    expect(draftRow().name).toBe('Palette X');
+    expect(draftRow().articleCode).toBeUndefined();
+    await expectBlocked(RULES_UNCONFIRMED);
+  });
+
+  it('(Б18) own text on incomplete X (rules without state) → leave the field: exactly one code — rulesMissing, mark shown', async () => {
+    const partial = { nestingMode: 'pairwise', rotation: 'none' } as Partial<ArticleRules> as ArticleRules;
+    renderSetupErp([orderStateFromZone(xZone({ rules: partial }), 0)]);
+    await editNameAndLeave('Y');
+    expect(draftRow().name).toBe('Palette XY');
+    await expectBlocked(RULES_MISSING);
   });
 });
