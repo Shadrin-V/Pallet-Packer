@@ -493,6 +493,24 @@ describe('SetupScreen in ERP — standard pallet after a catalogue article (erp-
     expect(draftRow().name).toBe('Palette XY');
     await expectBlocked(RULES_MISSING);
   });
+
+  // Гейт кода 07.12, MUSS-1: «Regeln bestätigen» у строки со СВОИМИ неполными правилами подтверждает их, но
+  // не паллету, выбранную потом (карточка «в»: «один щелчок при каждой такой замене»).
+  it('(Б19) incomplete X: "Regeln bestätigen" for its own rules → free; then "E" → EPAL 1: blocked again; free after confirming', async () => {
+    const partial = { nestingMode: 'pairwise', rotation: 'none' } as Partial<ArticleRules> as ArticleRules;
+    renderSetupErp([orderStateFromZone(xZone({ rules: partial }), 0)]);
+    expect(draftRow().rulesMissing).toEqual(['state']);
+    expect(draftRow().rulesFrom, 'обвязка: импорт ставит происхождение правил').toBe('X-100');
+    await userEvent.click(chipEl());
+    await expectBlocked(RULES_MISSING);
+    await userEvent.click(within(panelEl()).getByRole('button', { name: 'Regeln bestätigen' }));
+    await expectFree();
+    expect(draftRow().rulesFrom, 'свои правила подтверждены — строка по-прежнему от X').toBe('X-100');
+    await typeAndPick(/^EPAL 1/);
+    await expectBlocked(RULES_UNCONFIRMED);
+    await userEvent.click(within(panelEl()).getByRole('button', { name: 'Regeln bestätigen' }));
+    await expectFree();
+  });
 });
 
 // Задача Д3 (слово владельца «б»): расчёт, сохранение, превью и сообщения закрыты ПО СОСТОЯНИЮ с первой
