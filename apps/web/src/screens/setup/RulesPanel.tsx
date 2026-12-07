@@ -140,8 +140,13 @@ export function RulesPanel({ position: p, orderId, index, vehicle, onChange, onS
             {tt(hintKey)}
           </p>
           <span>
-            {/* Подтверждение снимает и правила «прежнего артикула» (`rulesFrom`, erp-twu1s): дальше они — решение человека. */}
-            <Button variant="ghost" onClick={() => onChange({ rulesMissing: undefined, rulesFrom: undefined })}>
+            {/* Подтверждение снимает и правила «прежнего артикула» (`rulesFrom`, erp-twu1s): дальше они — решение человека.
+                Свои правила (`rulesFrom` = артикул строки) остаются привязанными: подтверждение неполных правил артикула не
+                покрывает паллету, выбранную потом (гейт кода 07.12 MUSS-1; карточка «в» — щелчок при каждой замене). */}
+            <Button
+              variant="ghost"
+              onClick={() => onChange({ rulesMissing: undefined, rulesFrom: rulesCarriedOver(p) ? undefined : p.rulesFrom })}
+            >
               {tt('setup.rules.confirm')}
             </Button>
           </span>
