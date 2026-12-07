@@ -563,7 +563,7 @@ describe('SetupScreen in ERP — the block is shown only after leaving the artic
     expect(onCalculate, 'по состоянию: «Berechnen» не считает').not.toHaveBeenCalled();
   });
 
-  it('(Т7-б) X → "E" → click catalogue Y: the mark / ⓘ line never appear on the way (no flash between blur and pick)', async () => {
+  it('(Т7-б) X → "E" → click catalogue Y: the mark / ⓘ line never appear on the way (no flash between focus loss and pick)', async () => {
     const { container } = renderSetupErp([orderStateFromZone(xZone(), 0)]);
     expect(within(container).queryAllByTestId('rules-missing-mark'), 'в начале значка нет').toHaveLength(0);
     const watch = watchMarks(container);
@@ -657,7 +657,7 @@ describe('SetupScreen in ERP — the block is shown only after leaving the artic
     expect(chipEl(), '«Berechnen» открыл строку').toHaveAttribute('aria-expanded', 'true');
   });
 
-  // Гейт кода 07.12, SOLL-2 (мутанты S2, S3; отступление П-12). S2: клик по раскрытому чипу «без blur» не бывает —
+  // Гейт кода 07.12, SOLL-2 (мутанты S2, S3; отступление П-12). S2: клик по раскрытому чипу «без потери фокуса» не бывает —
   // closePanel (SetupScreen.tsx:188–191) сам переводит фокус на чип, поле теряет фокус и onBlur снимает признак;
   // снятие в onDeselectPosition — вторая страховка того же. Тест держит путь целиком: если обе страховки уйдут,
   // значок после закрытия панели не появится. S3: drawer узкого экрана прячет плашку при наборе так же, как колонка.
@@ -668,7 +668,7 @@ describe('SetupScreen in ERP — the block is shown only after leaving the artic
     expect(within(rowEl()).queryAllByTestId('rules-missing-mark'), 'обвязка: при наборе значка нет').toHaveLength(0);
     expect(articleInput(), 'обвязка: фокус в поле артикула до клика').toHaveFocus();
     fireEvent.click(chipEl());
-    expect(chipEl(), 'closePanel перевёл фокус на чип (поэтому «без blur» не бывает)').toHaveFocus();
+    expect(chipEl(), 'closePanel перевёл фокус на чип (поэтому «без потери фокуса» не бывает)').toHaveFocus();
     expect(chipEl(), 'обвязка: панель строки закрыта кликом по чипу').toHaveAttribute('aria-expanded', 'false');
     expect(within(rowEl()).queryAllByTestId('rules-missing-mark'), 'после клика по чипу: значок ⚠').toHaveLength(1);
     expect(within(rowEl()).queryAllByTestId('rules-missing-hint'), 'после клика по чипу: строка ⓘ').toHaveLength(1);

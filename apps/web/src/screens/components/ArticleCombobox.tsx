@@ -191,7 +191,7 @@ export function ArticleCombobox({
         <ul
           id={listId}
           role="listbox"
-          // Нажатие по пункту не уводит фокус из поля (erp-twu1s, Д3): иначе blur приходил бы раньше
+          // Нажатие по пункту не уводит фокус из поля (erp-twu1s, Д3): иначе потеря фокуса приходила бы раньше
           // выбора, и значок блока строки мигал бы перед выбором каталожного артикула.
           onMouseDown={(e) => e.preventDefault()}
           className="absolute z-20 mt-1 max-h-64 w-80 max-w-full overflow-auto rounded-ctl border border-line bg-card shadow-lg"
