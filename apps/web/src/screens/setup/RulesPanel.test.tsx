@@ -216,6 +216,15 @@ describe('RulesPanel — rulesFrom: confirm clears it, save-binding sets it (erp
     expect(onChange.mock.lastCall![0]).toStrictEqual({ rulesMissing: undefined, rulesFrom: undefined });
   });
 
+  // Гейт кода 07.12, MUSS-1: свои неполные правила (rulesFrom = артикул строки) подтверждение не отвязывает —
+  // иначе паллета, выбранная потом, считалась бы по ним без блока.
+  it('«Подтвердить правила» у своих неполных правил: rulesMissing снимается, rulesFrom остаётся артикулом строки', async () => {
+    const onChange = renderPanel({ ...carried(), name: 'Palette X', articleCode: 'X-100' });
+    await userEvent.click(screen.getByRole('button', { name: 'Подтвердить правила' }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange.mock.lastCall![0]).toStrictEqual({ rulesMissing: undefined, rulesFrom: 'X-100' });
+  });
+
   it('после успешного сохранения патч привязки содержит rulesFrom = saved.itemCode', async () => {
     const saved: Article = {
       itemCode: 'NEU-1', name: 'EPAL 1', length: 1200, width: 800, height: 144,

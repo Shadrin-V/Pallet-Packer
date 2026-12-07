@@ -656,4 +656,35 @@ describe('SetupScreen in ERP — the block is shown only after leaving the artic
     expect(within(rowEl()).queryAllByTestId('rules-missing-hint'), 'после «Berechnen»: строка ⓘ').toHaveLength(1);
     expect(chipEl(), '«Berechnen» открыл строку').toHaveAttribute('aria-expanded', 'true');
   });
+
+  // Гейт кода 07.12, SOLL-2 (мутанты S2, S3; отступление П-12): признак «набирается» снимает и клик по раскрытому
+  // чипу без выхода из поля, а drawer узкого экрана прячет плашку при наборе так же, как колонка.
+  it('(Т7-е) X → panel open → "E" with focus kept → click on the open chip (no blur): the typing flag is gone, the mark is shown', async () => {
+    renderSetupErp([orderStateFromZone(xZone(), 0)]);
+    await userEvent.click(chipEl());
+    await typeArticle('E');
+    expect(within(rowEl()).queryAllByTestId('rules-missing-mark'), 'обвязка: при наборе значка нет').toHaveLength(0);
+    fireEvent.click(chipEl());
+    expect(articleInput(), 'обвязка: клик по чипу не увёл фокус из поля').toHaveFocus();
+    expect(chipEl(), 'обвязка: панель строки закрыта кликом по чипу').toHaveAttribute('aria-expanded', 'false');
+    expect(within(rowEl()).queryAllByTestId('rules-missing-mark'), 'после клика по чипу: значок ⚠').toHaveLength(1);
+    expect(within(rowEl()).queryAllByTestId('rules-missing-hint'), 'после клика по чипу: строка ⓘ').toHaveLength(1);
+  });
+
+  it('(Т7-ж) narrow screen: X → panel in the drawer → "E" with focus kept: no plaque and no button in the drawer while typing; both after leaving the field', async () => {
+    narrow();
+    renderSetupErp([orderStateFromZone(xZone(), 0)]);
+    await userEvent.click(chipEl());
+    const drawer = () => screen.getByRole('dialog', { name: 'Regeln' });
+    expect(drawer(), 'обвязка: панель строки — drawer').toBeInTheDocument();
+    await typeArticle('E');
+    expect(articleInput(), 'обвязка: фокус остаётся в поле артикула').toHaveFocus();
+    expect(draftRow().articleCode, 'обвязка: строка уже отвязана нажатием').toBeUndefined();
+    expect(within(drawer()).queryByTestId('rules-incomplete-mark'), 'при наборе: плашки в drawer нет').toBeNull();
+    expect(within(drawer()).queryByRole('button', { name: 'Regeln bestätigen' }), 'при наборе: кнопки в drawer нет').toBeNull();
+    await userEvent.tab();
+    expect(articleInput(), 'обвязка: фокус ушёл из поля артикула').not.toHaveFocus();
+    expect(within(drawer()).queryByTestId('rules-incomplete-mark'), 'после выхода: плашка в drawer').not.toBeNull();
+    expect(within(drawer()).queryByRole('button', { name: 'Regeln bestätigen' }), 'после выхода: кнопка в drawer').not.toBeNull();
+  });
 });
