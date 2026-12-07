@@ -657,15 +657,18 @@ describe('SetupScreen in ERP — the block is shown only after leaving the artic
     expect(chipEl(), '«Berechnen» открыл строку').toHaveAttribute('aria-expanded', 'true');
   });
 
-  // Гейт кода 07.12, SOLL-2 (мутанты S2, S3; отступление П-12): признак «набирается» снимает и клик по раскрытому
-  // чипу без выхода из поля, а drawer узкого экрана прячет плашку при наборе так же, как колонка.
-  it('(Т7-е) X → panel open → "E" with focus kept → click on the open chip (no blur): the typing flag is gone, the mark is shown', async () => {
+  // Гейт кода 07.12, SOLL-2 (мутанты S2, S3; отступление П-12). S2: клик по раскрытому чипу «без blur» не бывает —
+  // closePanel (SetupScreen.tsx:188–191) сам переводит фокус на чип, поле теряет фокус и onBlur снимает признак;
+  // снятие в onDeselectPosition — вторая страховка того же. Тест держит путь целиком: если обе страховки уйдут,
+  // значок после закрытия панели не появится. S3: drawer узкого экрана прячет плашку при наборе так же, как колонка.
+  it('(Т7-е) X → panel open → "E" with focus kept → click on the open chip: focus moves to the chip, the typing flag is gone, the mark is shown', async () => {
     renderSetupErp([orderStateFromZone(xZone(), 0)]);
     await userEvent.click(chipEl());
     await typeArticle('E');
     expect(within(rowEl()).queryAllByTestId('rules-missing-mark'), 'обвязка: при наборе значка нет').toHaveLength(0);
+    expect(articleInput(), 'обвязка: фокус в поле артикула до клика').toHaveFocus();
     fireEvent.click(chipEl());
-    expect(articleInput(), 'обвязка: клик по чипу не увёл фокус из поля').toHaveFocus();
+    expect(chipEl(), 'closePanel перевёл фокус на чип (поэтому «без blur» не бывает)').toHaveFocus();
     expect(chipEl(), 'обвязка: панель строки закрыта кликом по чипу').toHaveAttribute('aria-expanded', 'false');
     expect(within(rowEl()).queryAllByTestId('rules-missing-mark'), 'после клика по чипу: значок ⚠').toHaveLength(1);
     expect(within(rowEl()).queryAllByTestId('rules-missing-hint'), 'после клика по чипу: строка ⓘ').toHaveLength(1);
