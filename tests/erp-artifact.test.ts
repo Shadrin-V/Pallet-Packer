@@ -9,6 +9,7 @@ import {
   ERP_BASE,
   ERP_BROWSERSLIST,
   ERP_MOTOR_FILE,
+  FIRST_PASS_LABEL,
   FIRST_PASS_REFERENCE,
   MOTOR_EXPORTS,
   MOTOR_SMOKE_CARGO,
@@ -218,11 +219,12 @@ describe('lkw_motor.js: поверхность экспорта', () => {
   });
 });
 
-// Первый проход (страница) — побайтово как в приёмке erp-y6tb9.17: второй проход его не трогает (Focus 4).
-describe('первый проход: эталон erp-y6tb9.17', () => {
-  it('эталон — дословно из приёмки erp-y6tb9.17 (css/logo — прежние, js — новый), ровно три файла страницы', () => {
+// Первый проход (страница) — побайтово как в приёмке erp-twu1s: второй проход его не трогает (Focus 4).
+describe('первый проход: эталон erp-twu1s', () => {
+  it('эталон — дословно из приёмки erp-twu1s (css/logo — прежние из erp-y6tb9.17, js — новый), ровно три файла страницы', () => {
+    expect(FIRST_PASS_LABEL).toBe('erp-twu1s');
     expect({ ...FIRST_PASS_REFERENCE }).toEqual({
-      'ladungsplaner.js': 'cc36785d5dda0a8182e2671c7d2787c7b8214628ae4a35d84b36caebb3b9cdad',
+      'ladungsplaner.js': '958835649db3d45ded48be1427f98204e559272536425306534ec7ba3687c623',
       'ladungsplaner.css': 'f0504847444b7ff079d189002a389261e0ecacb10ca31a0d42341ce52757965f',
       'logo.svg': 'aea33712175363e97a214ba5cebba06ef79b7fc9c712aceb77e8ced10121fac2',
     });

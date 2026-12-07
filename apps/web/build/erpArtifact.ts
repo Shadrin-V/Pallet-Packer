@@ -247,19 +247,20 @@ export function checkMotorModule(mod: Record<string, unknown>, engineContractVer
 // ---- эталон первого прохода -------------------------------------------------------------------
 
 /** Метка приёмки страницы, чей паспорт держит `FIRST_PASS_REFERENCE`. */
-export const FIRST_PASS_LABEL = 'erp-y6tb9.17';
+export const FIRST_PASS_LABEL = 'erp-twu1s';
 
 /**
- * sha256 файлов страницы: эталон приёмки erp-y6tb9.17 (адаптер каталога, движок 0.20.0; css и logo — прежние
- * из 5d67485, ladungsplaner.js — новый). Второй
+ * sha256 файлов страницы: эталон приёмки erp-twu1s («паллета после артикула», движок 0.20.0; css и logo — прежние
+ * из приёмки erp-y6tb9.17, ladungsplaner.js — новый). Второй
  * проход сборки обязан не менять первый: эти три файла — побайтово те же. Константа, а не чтение
  * `dist-erp/HERKUNFT.json` (его перезаписывает каждая сборка). Tailwind сканирует весь `src/**`, так что
- * новый файл исходников может изменить CSS — тогда искать причину, а не менять эталон. Сменить эталон —
+ * новый файл исходников может изменить CSS — тогда искать причину, а не менять эталон (сканируются и тесты,
+ * `tailwind.config.js:3`: голое слово вроде «blur» в комментарии или тексте теста даёт селектор). Сменить эталон —
  * только осознанно, вместе с новой приёмкой страницы в ERP.
  */
-// эталон приёмки erp-y6tb9.17; сменить — только с новой приёмкой страницы в ERP
+// эталон приёмки erp-twu1s; сменить — только с новой приёмкой страницы в ERP
 export const FIRST_PASS_REFERENCE: Readonly<Record<string, string>> = Object.freeze({
-  'ladungsplaner.js': 'cc36785d5dda0a8182e2671c7d2787c7b8214628ae4a35d84b36caebb3b9cdad',
+  'ladungsplaner.js': '958835649db3d45ded48be1427f98204e559272536425306534ec7ba3687c623',
   'ladungsplaner.css': 'f0504847444b7ff079d189002a389261e0ecacb10ca31a0d42341ce52757965f',
   'logo.svg': 'aea33712175363e97a214ba5cebba06ef79b7fc9c712aceb77e8ced10121fac2',
 });
