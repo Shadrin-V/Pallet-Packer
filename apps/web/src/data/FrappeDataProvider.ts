@@ -127,7 +127,7 @@ const cleanSteps = (s: { nestStepPairwise?: unknown; nestStepSequential?: unknow
 });
 
 // Очищенные правила могут быть неполными, хотя тип `ArticleRules` требует state/nestingMode/rotation:
-// экран применяет их как частичные (`rulesPatch`), недостающее остаётся умолчанием позиции.
+// экран применяет их как частичные (`catalogRulesPatch`), недостающее остаётся умолчанием позиции.
 function cleanPosition(p: OrderPosition): OrderPosition {
   const { rules, nestStepPairwise, nestStepSequential, ...rest } = p;
   const r = cleanRules(rules);

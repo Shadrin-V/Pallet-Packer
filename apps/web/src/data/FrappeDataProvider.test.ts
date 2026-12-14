@@ -6,6 +6,7 @@ import { validateLoad, type Vehicle } from '@shadrin-v/engine';
 import { ERP_API_PREFIX, FrappeDataProvider, toApiError } from './FrappeDataProvider';
 import { erpErrorKey } from '../erp/erpErrors';
 import { orderStateFromZone, toCargo } from '../screens/setup/setupState';
+import { setupMessages } from '../screens/setup/setupValidation';
 
 const FIXTURES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../packages/contracts/fixtures/erp-v1');
 const readFixture = (name: string) => JSON.parse(readFileSync(path.join(FIXTURES, name), 'utf8'));
@@ -302,11 +303,18 @@ describe('FrappeDataProvider — данные (контракт §2–§4)', () 
     expect('nestStepPairwise' in q).toBe(false);
     expect(r.rules).toEqual({ state: 'verschachtelt', nestingMode: 'sequential', rotation: 'full', maxTiers: 4, allowUnpairedTop: false, forkAxis: 'width' });
 
-    // Сквозная проверка: после экранной адаптации груз принимается движком без ошибок.
+    // contract-INVALID since 0.20.0 (ADR 028): verschachtelt needs a valid step; the page blocks it
+    // via setup.msg.stepInvalid. R as delivered has no step, so the engine rejects the load.
     const vehicle: Vehicle = { id: 'v', name: 'LKW', length: 13600, width: 2480, height: 2700 };
     const order = orderStateFromZone(got.zones[0], 0);
     const cargo = order.positions.map((pos) => toCargo(pos, order.orderId));
-    expect(validateLoad({ vehicle, cargo })).toEqual([]);
+    expect(validateLoad({ vehicle, cargo }).map((e) => e.code)).toContain('ERR_INVALID_NESTING');
+    const flagged = setupMessages([order], vehicle).filter((m) => m.code === 'setup.msg.stepInvalid');
+    expect(flagged.map((m) => m.where?.positionId)).toEqual([order.positions[2].id]);
+
+    // With a valid step on R the engine accepts the load.
+    const fixed = { ...order, positions: order.positions.map((pos, i) => (i === 2 ? { ...pos, nestStepSequential: 40 } : pos)) };
+    expect(validateLoad({ vehicle, cargo: fixed.positions.map((pos) => toCargo(pos, fixed.orderId)) })).toEqual([]);
   });
 
   it('rules не объект → ERR_BAD_RESPONSE (сторож контракта), страница не падает', async () => {

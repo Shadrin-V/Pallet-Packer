@@ -2,7 +2,7 @@
 
 > Граница между ядром `@shadrin-v/engine`, UI (Lovable) и будущим MCP-сервером.
 > Это источник истины по формам входа/выхода. **Ломающее изменение → ADR + правка этого файла
-> до реализации.** Версия контракта: `0.19.0` (аддитивно; полная история версий — в конце файла).
+> до реализации.** Версия контракта: `0.20.0` (ужесточение валидации вложения, [ADR 028](adr/028-nesting-step-keyed-on-state.md); полная история версий — в конце файла).
 
 Единицы: все линейные размеры — **целые миллиметры**. Координаты — от угла грузового отсека
 (`x` — длина, `y` — ширина, `z` — высота). Движок текст не возвращает — только данные и коды ошибок.
@@ -184,7 +184,7 @@ interface StackPreview {   // единицы в ОДНОМ вертикальн�
 
 `computeStack` считает вертикальный штабель одного типа (2.5D: сначала штабель, потом 2D-раскладка
 штабелей — та же модель, что внутри `calculateLayout`). Чистая функция для предпросмотра эффекта
-`stepHeight`/режима вложения до полного расчёта; при `H ≤ 0` или `Hк < H` вернёт `count: 0`. Поля
+`stepHeight`/режима вложения до полного расчёта; при `H ≤ 0` или `Hк < H` вернёт `count: 0`. **Предусловие:** груз прошёл `validateLoad` (целые положительные размеры; при `nestable` или `state === 'verschachtelt'` — целый `stepHeight` в `1..height`). Функция этого не проверяет: на другом входе предпросмотр не имеет смысла, ошибка не выбрасывается. Поля
 `base/hold/stepHeight/rawCount/cappedBy/cap` дают UI все числа, чтобы показать читаемую формулу
 вывода штабеля (кнопка «рассчитать штабель») без повторения доменной логики в UI.
 
@@ -252,7 +252,7 @@ interface RoomLeft {             // «Platz für N weitere Stück» — груз
 | `upsertCargoType`   | `CargoType`          | `CargoType`       | Создать/обновить тип поддона              |
 | `calculateLayout`   | `Load`               | `Layout`          | Основной расчёт раскладки                  |
 | `getLayoutReport`   | `Layout`             | `Report`          | Сборка структуры отчёта                    |
-| `computeStack`      | `CargoType`,`Vehicle`| `StackPreview`    | Предпросмотр вертикального штабеля (2.5D)   |
+| `computeStack`      | `CargoType`,`Vehicle`| `StackPreview`    | Предпросмотр вертикального штабеля (2.5D; предусловие — груз прошёл `validateLoad`) |
 | `orientedDims`      | `l,w,h,Orientation`  | `[dx,dy,dz]`      | Габариты единицы в ориентации (для отрисовки видов) |
 | `findGeometryViolations` | `Load`,`Layout` | `GeometryViolation[]` | Проверка (в т.ч. отредактированной вручную) раскладки |
 | `moveStack`         | `Load`,`Layout`,`StackRef`,`x`,`y` | `EditResult` | Ручная правка: перенести стопку ([ADR 019](adr/019-manual-layout-editing-api.md)) |
@@ -406,7 +406,7 @@ function resolveSlide(load: Load, layout: Layout, refs: StackRef[], dir: SlideDi
 | `ERR_INVALID_DIMENSION`     | Размер ≤ 0 или не целое число мм                       |
 | `ERR_CARGO_EXCEEDS_VEHICLE` | Габарит единицы (в любой разрешённой ориентации) не помещается **ни в один** отсек ([ADR 026](adr/026-multi-compartment-vehicle.md)) |
 | `ERR_INVALID_QUANTITY`      | `quantity` < 0 и не задан `fill`                       |
-| `ERR_INVALID_NESTING`       | `nestable:true` без корректного `stepHeight` (целое `0 < stepHeight ≤ H`) |
+| `ERR_INVALID_NESTING`       | `nestable:true` **или** `state:'verschachtelt'` без корректного `stepHeight` (целое `0 < stepHeight ≤ H`; с `0.20.0` ключ — `state`, [ADR 028](adr/028-nesting-step-keyed-on-state.md)) |
 | `ERR_INVALID_ROTATION`      | Неизвестный режим вращения                             |
 | `ERR_EMPTY_LOAD`            | `cargo` пуст                                           |
 | `ERR_UNKNOWN_VEHICLE`       | Кузов не найден в хранилище (для list/upsert-сценариев)|
@@ -438,6 +438,14 @@ function resolveSlide(load: Load, layout: Layout, refs: StackRef[], dir: SlideDi
 - `contractVersion` в `Layout` позволяет клиентам проверять совместимость.
 
 ### История версий
+- `0.20.0` — ужесточение валидации вложения ([ADR 028](adr/028-nesting-step-keyed-on-state.md)):
+  `validateLoad` требует целый `stepHeight` в `1..height` при `nestable` **или**
+  `state === 'verschachtelt'` (раньше проверка стояла только на `nestable`, а упаковщик читает
+  `state`: `nestable:false` + `verschachtelt` без шага давал 68/102/34 вместо отказа). Новых кодов нет;
+  `Load`, который раньше принимался, теперь даёт `ERR_INVALID_NESTING`. Предел гарантии: только входы,
+  прошедшие `validateLoad`; `computeStack` и `packLoad` на непроверенном входе не проверяют ничего
+  (`packLoad` не выходит за кузов), `maxUnitsInVehicle` на таком входе вернёт `0`.
+  `ENGINE_CONTRACT_VERSION` → `0.20.0`.
 - `0.19.0` — добавлены `maxUnitsInVehicle`, `roomLeft`, типы `CapacityOptions`, `RoomLeft`;
   аддитивно, чистые функции поверх `calculateLayout` с `fill: true`. `ENGINE_CONTRACT_VERSION` →
   `0.19.0` ([ADR 027](adr/027-erp-embedded-artifact.md)).

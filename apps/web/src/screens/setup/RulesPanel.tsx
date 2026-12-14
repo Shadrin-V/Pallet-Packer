@@ -2,7 +2,7 @@
 // Содержимое — перенос раскрывающегося блока PositionRow из SetupScreen.tsx (Task 4), плюс новая
 // секция фраз ruleSentences и formatLength вместо зашитой единицы ' mm' (LKWkalk-5gi, пункт 2).
 import { useState, type Ref } from 'react';
-import { computeStack, FORK_AXES, type NestingMode, type StackPreview, type Vehicle, type ForkAxis } from '@shadrin-v/engine';
+import { FORK_AXES, type NestingMode, type Vehicle, type ForkAxis } from '@shadrin-v/engine';
 import type { Article } from '@shadrin-v/contracts';
 import { formatLength } from '@shadrin-v/i18n';
 import { StackDiagram } from '../components/StackDiagram';
@@ -27,7 +27,9 @@ import {
   dimsComplete,
   lockedFieldsFrom,
   numOr0,
-  toCargo,
+  positionPreviewFor,
+  rulesBlock,
+  rulesCarriedOver,
   type PositionState,
 } from './setupState';
 
@@ -46,9 +48,12 @@ export interface RulesPanelProps {
   /** Проброс в LoadSummary — куда уводить фокус, когда «Рассчитать» отказал по причине без адреса
    *  строки (p3p.16). */
   summaryRef?: Ref<HTMLElement>;
+  /** erp-twu1s, Д3: у выбранной строки сейчас набирается название — плашка ждёт выхода из поля.
+   *  Замок сохранения от признака не зависит. */
+  editing?: boolean;
 }
 
-export function RulesPanel({ position: p, orderId, index, vehicle, onChange, onSaveArticle, onClose, summary, messages, onGoTo, summaryRef }: RulesPanelProps) {
+export function RulesPanel({ position: p, orderId, index, vehicle, onChange, onSaveArticle, onClose, summary, messages, onGoTo, summaryRef, editing = false }: RulesPanelProps) {
   const tt = useT();
   const { locale } = useLocale();
   const erp = useHost().kind === 'erp';
@@ -80,9 +85,11 @@ export function RulesPanel({ position: p, orderId, index, vehicle, onChange, onS
       // unset and the button keeps reading "save" instead of flipping to "update".
       // В ERP сохранённые у артикула габариты подтверждены: предложение из названия снимается, строка
       // помечается как «габариты у артикула» (макет, блок 3).
+      // Правила строки теперь — правила этой записи каталога (`rulesFrom`, erp-twu1s).
       if (saved)
         onChange({
           articleCode: saved.itemCode,
+          rulesFrom: saved.itemCode,
           locked: lockedFieldsFrom(saved.erpFields),
           unboundFromErp: undefined,
           ...(erp ? { dimsFromName: undefined, dimsFromCatalog: true as const } : {}),
@@ -98,15 +105,14 @@ export function RulesPanel({ position: p, orderId, index, vehicle, onChange, onS
   const invalid = stepInvalid(p.state, activeStep(p), p.height);
   // Finding 3: "активна при введённом артикуле и заполненных габаритах" — the save button is always
   // present in the details panel, disabled (not hidden) until both conditions hold.
-  const saveDisabled = (p.articleCode ?? p.name).trim() === '' || !dimsPresent || saving;
-  let preview: StackPreview | null = null;
-  if (dimsPresent && !invalid) {
-    try {
-      preview = computeStack(toCargo(p, 'preview'), vehicle);
-    } catch {
-      preview = null;
-    }
-  }
+  // Неподтверждённые правила каталога: сохранение записало бы умолчания в каталог как подтверждённые.
+  // erp-twu1s: так же правила прежнего артикула — иначе они записались бы в каталог под новым именем.
+  // Одна переменная для замка сохранения И плашки с кнопкой: закрыть сохранение без кнопки — тупик.
+  const rulesIncomplete = rulesCarriedOver(p) || !!p.rulesMissing?.length;
+  // Текст плашки — по коду блока строки (один код на строку: rulesMissing приоритетнее).
+  const hintKey = rulesBlock(p) === 'rulesUnconfirmed' ? 'setup.rules.unconfirmedHint' : 'setup.rules.incompleteHint';
+  const saveDisabled = (p.articleCode ?? p.name).trim() === '' || !dimsPresent || rulesIncomplete || saving;
+  const preview = positionPreviewFor(p, vehicle);
 
   return (
     <aside className="flex flex-col gap-3 rounded-card bg-card p-4 shadow-card">
@@ -126,6 +132,26 @@ export function RulesPanel({ position: p, orderId, index, vehicle, onChange, onS
           </button>
         )}
       </div>
+
+      {rulesIncomplete && !editing && (
+        <div role="alert" className="flex flex-col gap-2 rounded-ctl border border-warning px-3 py-2">
+          <p className="text-caption text-warning">
+            <span data-testid="rules-incomplete-mark" aria-hidden="true">⚠</span>{' '}
+            {tt(hintKey)}
+          </p>
+          <span>
+            {/* Подтверждение снимает и правила «прежнего артикула» (`rulesFrom`, erp-twu1s): дальше они — решение человека.
+                Свои правила (`rulesFrom` = артикул строки) остаются привязанными: подтверждение неполных правил артикула не
+                покрывает паллету, выбранную потом (гейт кода 07.12 MUSS-1; карточка «в» — щелчок при каждой замене). */}
+            <Button
+              variant="ghost"
+              onClick={() => onChange({ rulesMissing: undefined, rulesFrom: rulesCarriedOver(p) ? undefined : p.rulesFrom })}
+            >
+              {tt('setup.rules.confirm')}
+            </Button>
+          </span>
+        </div>
+      )}
 
       {/* setup.panel.rules */}
       <div className="flex flex-wrap items-end gap-4 border-t border-dashed border-line pt-3">

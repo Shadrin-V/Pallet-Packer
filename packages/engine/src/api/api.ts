@@ -12,6 +12,10 @@ export type StackPreview = VerticalStack;
  * step: how many pallets fit in ONE stack (and its height) before the 2D floor layout. Pure preview
  * of the same calculation `calculateLayout` runs internally; lets the UI show the effect of
  * `stepHeight`/nesting mode live. Returns `count: 0` when the unit does not fit (H ≤ 0 or Hк < H).
+ *
+ * Precondition: the cargo has passed `validateLoad` (positive integer dimensions; when `nestable`
+ * or `state === 'verschachtelt'`, an integer `stepHeight` in 1..height). The function does not
+ * check this: on other input the preview is not meaningful and no error is raised.
  */
 export function computeStack(cargo: CargoType, vehicle: Vehicle): StackPreview {
   return computeVerticalStack(cargo, vehicle.height);

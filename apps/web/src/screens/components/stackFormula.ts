@@ -2,7 +2,6 @@
 // (StackPreview operands); this only chooses the i18n template and substitutes operands.
 import type { StackPreview } from '@shadrin-v/engine';
 import type { TranslationKey } from '@shadrin-v/i18n';
-import type { NestingState } from '@shadrin-v/engine';
 
 /** Which formula template applies to this preview. */
 export function formulaKey(s: StackPreview): TranslationKey {
@@ -30,10 +29,4 @@ export function formulaVars(s: StackPreview): Record<string, string | number> {
   };
 }
 
-/** A nestable (verschachtelt) position needs an integer stepHeight in 1..height. */
-export function stepInvalid(state: NestingState, stepHeight: number | '', height: number | ''): boolean {
-  if (state !== 'verschachtelt') return false;
-  if (stepHeight === '' || stepHeight <= 0) return true;
-  if (height !== '' && stepHeight > height) return true;
-  return false;
-}
+export { stepInvalid } from '../../cargo/cargoRules';

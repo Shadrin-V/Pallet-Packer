@@ -35,7 +35,7 @@ import { allMessages, firstError, missingDims, setupSummary, type SetupMessageWh
 import {
   activeStep, applySuggestion, buildOrderColors, dimsComplete, emptyOrder,
   emptyPosition, isPristineDraft, loadSetup, lockedFieldsFrom, nextColorIndex, nextOrderNumber, numOr0,
-  orderStateFromZone, saveSetup, SETUP_STORAGE_KEY, toCargo, toCargoList,
+  orderStateFromZone, rulesBlock, saveSetup, SETUP_STORAGE_KEY, toCargo, toCargoList,
   type LockedFields, type OrderState, type PositionState, type TripRef,
 } from './setup/setupState';
 
@@ -159,6 +159,11 @@ export function SetupScreen({
   // Which position's rules are open in the panel. View state only — not persisted, not part of the
   // saved draft (see the Selection doc comment above).
   const [selection, setSelection] = useState<Selection | null>(null);
+  // erp-twu1s, Д3: строка, в поле артикула которой сейчас набирается название. Только состояние
+  // экрана — не в `orders`, не в черновике, не в позиции: прячет лишь ПОКАЗ блока (значок, ⓘ,
+  // плашку) до выхода из поля; блок, превью, сообщения и замок сохранения его не читают. Снимают:
+  // уход фокуса из поля, выбор подсказки и клик по чипу (onSelect / onDeselect), переход `goTo`.
+  const [editingPositionId, setEditingPositionId] = useState<string | null>(null);
   const selectedOrder = orders.find((o) => o.key === selection?.orderKey) ?? null;
   const selectedPosition = selectedOrder?.positions.find((p) => p.id === selection?.positionId) ?? null;
 
@@ -525,6 +530,9 @@ export function SetupScreen({
   // "update" (Finding 1).
   const saveArticle = async (p: PositionState): Promise<Article | undefined> => {
     if (!dp) return undefined;
+    // Замок сохранения — и на границе записи в ERP, не только в `disabled` кнопки (П-5, erp-twu1s): под
+    // блоком правил строки обработчик ничего не шлёт.
+    if (rulesBlock(p) !== null) return undefined;
     const itemCode = (p.articleCode ?? p.name).trim();
     if (!itemCode || !dimsComplete(p)) return undefined;
     return dp.upsertArticle({
@@ -572,6 +580,8 @@ export function SetupScreen({
   /** Открыть строку по адресу из сообщения — общий путь для клика по сообщению и для «Рассчитать»
    *  с ошибками: выбрать строку, открыть её панель, увести туда фокус. */
   const goTo = (where: SetupMessageWhere) => {
+    // Переход к строке (сообщение, «Berechnen» с ошибкой) заканчивает набор: блок должен стать виден.
+    setEditingPositionId(null);
     setSelection({ orderKey: where.orderKey, positionId: where.positionId });
     // requestAnimationFrame, потому что в режиме drawer панель монтируется только после этого
     // setState, а в режиме колонки строка может быть за пределами вьюпорта — к моменту кадра
@@ -686,8 +696,8 @@ export function SetupScreen({
       />
       <main className="mx-auto max-w-[1120px] px-5 pb-6 sm:px-6 print:hidden">
       {importSlot?.({ addZones, draftLineRefs: lineRefs })}
-      {/* Якорь шага «Einrichten» (ERP): шаг выбора груза стоит выше в том же <main>. */}
-      {erpMode && <div id={ERP_STEP_ANCHORS.setup} className="scroll-mt-24" />}
+      {/* Якорь шага «Einrichten» (ERP) и цель ссылки «Zur Eingabe» из подсказки плана — в обеих сборках. */}
+      <div id={ERP_STEP_ANCHORS.setup} className="scroll-mt-24" />
       {/* Orders. «Демо» уехало в шапку экрана (§6) — там же, где «Сброс» и «Рассчитать».
           В ERP номера заказов приходят из ERP: ручного «+ Auftrag hinzufügen» нет (макет). */}
       {!(erpMode && pristine) && (
@@ -782,8 +792,17 @@ export function SetupScreen({
               onRemovePosition={(pid) => removePosition(o.key, pid)}
               selectedPositionId={selection?.orderKey === o.key ? selection.positionId : null}
               panelDocked={wide}
-              onSelectPosition={(pid) => setSelection({ orderKey: o.key, positionId: pid })}
-              onDeselectPosition={closePanel}
+              onSelectPosition={(pid) => {
+                setEditingPositionId(null);
+                setSelection({ orderKey: o.key, positionId: pid });
+              }}
+              onDeselectPosition={() => {
+                setEditingPositionId(null);
+                closePanel();
+              }}
+              editingPositionId={editingPositionId}
+              onEditStart={setEditingPositionId}
+              onEditEnd={() => setEditingPositionId(null)}
               onChipRef={(pid, el) => {
                 if (el) chipRefs.current.set(pid, el);
                 else chipRefs.current.delete(pid);
@@ -834,6 +853,7 @@ export function SetupScreen({
               vehicle={vehicle}
               onChange={(patch) => selection && patchPosition(selection.orderKey, selection.positionId, patch)}
               onSaveArticle={() => (selectedPosition ? saveArticle(selectedPosition) : Promise.resolve(undefined))}
+              editing={!!selection && editingPositionId === selection.positionId}
               // Крестик есть и в широком режиме (финальное ревью, I2): без него из разбора правил
               // нельзя было вернуться к сводке загрузки и списку предупреждений — а «Рассчитать» с
               // ошибкой сам выбирает строку, так что попасть в панель можно было и не желая того.
@@ -885,6 +905,7 @@ export function SetupScreen({
             vehicle={vehicle}
             onChange={(patch) => selection && patchPosition(selection.orderKey, selection.positionId, patch)}
             onSaveArticle={() => (selectedPosition ? saveArticle(selectedPosition) : Promise.resolve(undefined))}
+            editing={!!selection && editingPositionId === selection.positionId}
             onClose={closePanel}
             summary={summary}
             messages={messages}

@@ -98,6 +98,25 @@ describe('REST routes', () => {
     await app.close();
   });
 
+  it('POST /api/plans: verschachtelt без шага → 400 ERR_INVALID_LOAD с ERR_INVALID_NESTING (ADR 028)', async () => {
+    const app = buildApp({ db: openDb(':memory:') });
+    const load = {
+      vehicle: V,
+      cargo: [
+        {
+          id: 'c1', name: 'Nested', length: 800, width: 600, height: 500, quantity: 1,
+          rotation: 'none', stacking: { stackable: false }, nesting: { nestable: false }, state: 'verschachtelt',
+        },
+      ],
+    };
+    const res = await app.inject({ method: 'POST', url: '/api/plans', payload: { name: 'P', load, erpnextOrderIds: [] } });
+    expect(res.statusCode).toBe(400);
+    const body = res.json();
+    expect(body.code).toBe('ERR_INVALID_LOAD');
+    expect(body.details.errors.map((e: { code: string }) => e.code)).toContain('ERR_INVALID_NESTING');
+    await app.close();
+  });
+
   it('GET /api/plans/:id returns 404 JSON for a missing plan', async () => {
     const app = buildApp({ db: openDb(':memory:') });
     const res = await app.inject({ method: 'GET', url: '/api/plans/nope' });

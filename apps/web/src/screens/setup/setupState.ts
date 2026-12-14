@@ -1,38 +1,25 @@
 // Состояние экрана «Настройка» без DOM (LKWkalk-5nb): типы, умолчания, персистентность, сборка
 // CargoType. Извлечено из SetupScreen.tsx дословно — поведение не менялось.
-import type { CargoType, NestingMode, NestingState, RotationRule, ForkAccess, ForkAxis, Vehicle } from '@shadrin-v/engine';
-import type { ArticleErpField, ArticleRules, OrderZone, UnplaceableReason } from '@shadrin-v/contracts';
+import type { CargoType, StackPreview, Vehicle } from '@shadrin-v/engine';
+import type { ArticleErpField, OrderZone, UnplaceableReason } from '@shadrin-v/contracts';
 import type { ArticleSuggestion } from '../components/ArticleCombobox';
 import { readStored, writeStored } from '../../lib/draftStorage';
+import {
+  POSITION_RULE_DEFAULTS, catalogRulesPatch, numOr0, stackPreviewFor, stepsPatch, toCargo, type CargoFields, type Num,
+} from '../../cargo/cargoRules';
+
+export {
+  activeStep, dimsComplete, numOr0, toCargo, type Num,
+} from '../../cargo/cargoRules';
 
 // ---- state model ----------------------------------------------------------
-export type Num = number | '';
-
 /** Which fields ERPNext supplied for the bound article, per ADR 022 provenance — never inferred
  *  from "value present", only from `ArticleSuggestion.erpFields`. Dimensions read-only when locked
  *  here; `name` is not wired to `readOnly` (Task 4) — the field doubles as the combobox's search
  *  input, so typing must stay possible even when the name is ERP-owned. */
 export type LockedFields = Partial<Record<ArticleErpField, true>>;
 
-export interface PositionState {
-  id: string;
-  name: string;
-  length: Num;
-  width: Num;
-  height: Num;
-  quantity: Num;
-  state: NestingState;
-  rotation: RotationRule;
-  forkAccess?: ForkAccess; // forklift access (ADR 018); undefined = all4
-  forkAxis?: ForkAxis; // fork-entry axis for a two-sided pallet; default 'length'
-  /** Constructive nesting increments (spec Q6): pairwise = top deck board thickness, sequential =
-   *  the one-into-one increment. Both are physical properties, both come from the article. */
-  nestStepPairwise: Num;
-  nestStepSequential: Num;
-  nestingMode: NestingMode;
-  maxNested: Num; // nesting cap
-  allowUnpairedTop: boolean; // pairwise only
-  maxTiers: Num; // stacking cap
+export interface PositionState extends CargoFields {
   /** Catalogue article this row is bound to; undefined = free text, not saved anywhere. */
   articleCode?: string;
   /** Constructive fields ERPNext already filled — read-only in the form (spec Q5). */
@@ -58,6 +45,10 @@ export interface PositionState {
    *  вручную или сохранена до появления этого поля. Номером рейса план подписывается, только если он
    *  стоит у ВСЕХ позиций черновика (`draftTrip`). */
   fromTrip?: string;
+  /** Код артикула, чьи каталожные правила сейчас лежат в строке (erp-twu1s). Ставит любой вызов
+   *  `catalogRulesPatch` — каталожная подсказка и каталожная строка рейса; пресет `standard` и набор
+   *  текста его не трогают. Снимает «Regeln bestätigen». */
+  rulesFrom?: string;
 }
 
 export interface OrderState {
@@ -139,15 +130,7 @@ export const emptyPosition = (): PositionState => ({
   width: '',
   height: '',
   quantity: 1,
-  state: 'entschachtelt',
-  rotation: 'yawOnly',
-  forkAxis: 'length',
-  nestStepPairwise: '',
-  nestStepSequential: '',
-  nestingMode: 'pairwise',
-  maxNested: '',
-  allowUnpairedTop: false,
-  maxTiers: '',
+  ...POSITION_RULE_DEFAULTS,
 });
 
 /** `colorIndex` defaults to `n - 1` (1-based n → 0-based palette slot) for the single-order
@@ -161,28 +144,6 @@ export const emptyOrder = (n: number, colorIndex: number = n - 1): OrderState =>
   positions: [emptyPosition()],
 });
 
-/** Правила упаковки и шаги вложения артикула → поля позиции. Заданное правило замещает текущее,
- *  незаданное не трогается; шаги — физика артикула: отсутствующий шаг становится пустым. Общая
- *  часть выбора подсказки (`applySuggestion`) и импорта строки заказа (`orderStateFromZone`). */
-export function rulesPatch(
-  rules: Partial<ArticleRules> | undefined,
-  steps: { nestStepPairwise?: number; nestStepSequential?: number },
-): Partial<PositionState> {
-  const r = rules ?? {};
-  return {
-    nestStepPairwise: steps.nestStepPairwise ?? '',
-    nestStepSequential: steps.nestStepSequential ?? '',
-    ...(r.state ? { state: r.state } : {}),
-    ...(r.nestingMode ? { nestingMode: r.nestingMode } : {}),
-    ...(r.rotation ? { rotation: r.rotation } : {}),
-    ...(r.forkAccess ? { forkAccess: r.forkAccess } : {}),
-    ...(r.forkAxis ? { forkAxis: r.forkAxis } : {}),
-    ...(r.maxNested !== undefined ? { maxNested: r.maxNested } : {}),
-    ...(r.maxTiers !== undefined ? { maxTiers: r.maxTiers } : {}),
-    ...(r.allowUnpairedTop !== undefined ? { allowUnpairedTop: r.allowUnpairedTop } : {}),
-  };
-}
-
 /**
  * Импортированный заказ (ERPNext Sales Order / ERP Purchase Order) → состояние экрана (LKWkalk-s17).
  *
@@ -191,8 +152,10 @@ export function rulesPatch(
  * это заполненный неверный размер, который мимо неё пройдёт. Так же ловится неполная запись
  * каталога: присланные размеры переносятся, недостающие остаются пустыми.
  *
- * Правила и шаги вложения, пришедшие со строкой (из каталога), применяются (`rulesPatch`);
- * без них — умолчания `emptyPosition()`. `quantity` — уже целое, округлённое сервером, и
+ * Строка из каталога (`dimensionsSource === 'catalog'` или есть `rules`) получает правила по общей
+ * семантике каталога (`catalogRulesPatch`): отсутствующее обязательное правило — умолчание плюс
+ * `rulesMissing`, необязательные сбрасываются. Остальные строки — умолчания `emptyPosition()` и шаги
+ * (`stepsPatch`). `quantity` — уже целое, округлённое сервером, и
  * переносится как есть; `sourceQuantity` и `uom` — только для показа. Размещаемость решает
  * исключительно `unplaceable` с сервера: такая строка получает количество 0 и пустые габариты и в
  * груз не идёт (`toCargoList`).
@@ -212,7 +175,9 @@ export function orderStateFromZone(zone: OrderZone, colorIndex: number): OrderSt
     positions: zone.positions.map((p): PositionState => {
       const base: PositionState = {
         ...emptyPosition(),
-        ...rulesPatch(p.rules, p),
+        ...(p.dimensionsSource === 'catalog' || p.rules !== undefined
+          ? { ...catalogRulesPatch(p.rules, p), rulesFrom: p.itemCode }
+          : stepsPatch(p)),
         name: p.itemName,
         articleCode: p.itemCode,
         ...(p.lineRef !== undefined ? { lineRef: p.lineRef } : {}),
@@ -301,16 +266,6 @@ export function nextColorIndex(os: OrderState[]): number {
   return slot;
 }
 
-export const numOr0 = (v: Num): number => (v === '' ? 0 : v);
-
-export const dimsComplete = (p: PositionState): boolean =>
-  numOr0(p.length) > 0 && numOr0(p.width) > 0 && numOr0(p.height) > 0;
-
-/** The increment that belongs to the position's current nesting mode. */
-export function activeStep(p: PositionState): Num {
-  return p.nestingMode === 'pairwise' ? p.nestStepPairwise : p.nestStepSequential;
-}
-
 /** Which PositionState field the single on-screen step input writes to. */
 export function activeStepField(p: PositionState): 'nestStepPairwise' | 'nestStepSequential' {
   return p.nestingMode === 'pairwise' ? 'nestStepPairwise' : 'nestStepSequential';
@@ -320,36 +275,6 @@ export function activeStepField(p: PositionState): 'nestStepPairwise' | 'nestSte
  *  same as Setup regardless of list order (QA #2). */
 export const buildOrderColors = (os: OrderState[]): Record<string, number> =>
   Object.fromEntries(os.map((o) => [o.orderId, o.colorIndex]));
-
-/** Build the engine CargoType for a position (used for both preview and the final Load). */
-export function toCargo(p: PositionState, orderId: string): CargoType {
-  const step = numOr0(activeStep(p));
-  const nestable = p.state === 'verschachtelt' && step > 0;
-  return {
-    id: p.id,
-    name: p.name || p.id,
-    length: numOr0(p.length),
-    width: numOr0(p.width),
-    height: numOr0(p.height),
-    quantity: numOr0(p.quantity),
-    rotation: p.rotation,
-    ...(p.forkAccess === 'twoSides'
-      ? { forkAccess: 'twoSides' as const, forkAxis: p.forkAxis ?? 'length' }
-      : {}),
-    stacking: { stackable: true, ...(numOr0(p.maxTiers) > 0 ? { maxTiers: numOr0(p.maxTiers) } : {}) },
-    nesting: nestable
-      ? {
-          nestable: true,
-          stepHeight: step,
-          nestingMode: p.nestingMode,
-          ...(numOr0(p.maxNested) > 0 ? { maxNested: numOr0(p.maxNested) } : {}),
-          ...(p.nestingMode === 'pairwise' ? { allowUnpairedTop: p.allowUnpairedTop } : {}),
-        }
-      : { nestable: false },
-    state: p.state,
-    orderId,
-  };
-}
 
 /** Адрес строки заявки: ключ заказа + id позиции — ровно то, чем экран выбирает строку
  *  (`Selection`). Живёт здесь, а не в setupValidation: адрес рождается вместе с грузом. */
@@ -391,7 +316,11 @@ export function lockedFieldsFrom(fields: readonly ArticleErpField[]): LockedFiel
 }
 
 /** Apply a picked suggestion to a position: name, constructive fields, rules; quantity untouched.
- *  The dimensions now come from the picked article, so any origin mark of the old ones is cleared. */
+ *  The dimensions now come from the picked article, so any origin mark of the old ones is cleared.
+ *  Правила (erp-y6tb9.19): каталожный артикул перезаписывает их целиком (`catalogRulesPatch` — ничего не
+ *  наследуется от прежней строки) и ставит `rulesFrom` — свой код; пресет `standard` оставляет введённые
+ *  правила и сбрасывает шаги и `rulesMissing` прежнего каталожного артикула (erp-y6tb9.17), а ключа
+ *  `rulesFrom` не несёт: происхождение правил прежнего артикула остаётся в строке (erp-twu1s). */
 export function applySuggestion(s: ArticleSuggestion): Partial<PositionState> {
   return {
     articleCode: s.itemCode,
@@ -399,10 +328,37 @@ export function applySuggestion(s: ArticleSuggestion): Partial<PositionState> {
     length: s.length ?? '',
     width: s.width ?? '',
     height: s.height ?? '',
-    ...rulesPatch(s.rules, s),
+    ...(s.origin === 'standard'
+      ? { ...stepsPatch(s), rulesMissing: undefined }
+      : { ...catalogRulesPatch(s.rules, s), rulesFrom: s.itemCode }),
     locked: lockedFieldsFrom(s.erpFields),
     unboundFromErp: undefined,
     dimsFromName: undefined,
     dimsFromCatalog: undefined,
   };
+}
+
+// ---- блок правил строки (erp-twu1s) --------------------------------------------------------------
+// Один предикат для всех читателей экрана (значок, строка ⓘ, превью, сообщения, плашка и сохранение);
+// `cargoRules.ts` и `completenessIssues` не меняются — их читает и фасад Desk (`catalogCargo.ts`).
+
+/** В строке лежат каталожные правила артикула, которого в строке больше нет: после стандартной паллеты,
+ *  своего текста вместо названия или другого артикула без каталожных правил. */
+export function rulesCarriedOver(p: PositionState): boolean {
+  return p.rulesFrom !== undefined && p.rulesFrom !== p.articleCode;
+}
+
+/** Почему расчёт строки закрыт правилами — ОДИН код на строку: `rulesMissing` (каталог не дал правил)
+ *  приоритетнее `rulesUnconfirmed` (правила прежнего артикула). Неразмещаемая строка в груз не идёт —
+ *  блока у неё нет никогда. Снимает оба — «Regeln bestätigen». */
+export function rulesBlock(p: PositionState): 'rulesMissing' | 'rulesUnconfirmed' | null {
+  if (p.unplaceable) return null;
+  if (p.rulesMissing?.length) return 'rulesMissing';
+  if (rulesCarriedOver(p)) return 'rulesUnconfirmed';
+  return null;
+}
+
+/** Превью укладки строки: под блоком правил его нет — число штук при закрытом расчёте не показывается. */
+export function positionPreviewFor(p: PositionState, vehicle: Vehicle): StackPreview | null {
+  return rulesBlock(p) ? null : stackPreviewFor(p, vehicle);
 }

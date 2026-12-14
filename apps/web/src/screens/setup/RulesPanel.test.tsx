@@ -5,6 +5,8 @@ import userEvent from '@testing-library/user-event';
 import type { Vehicle } from '@shadrin-v/engine';
 import { LocaleProvider } from '../../i18n/LocaleContext';
 import { RulesPanel, type RulesPanelProps } from './RulesPanel';
+import type { Article } from '@shadrin-v/contracts';
+import { t } from '@shadrin-v/i18n';
 import { emptyPosition, type PositionState } from './setupState';
 import type { SetupMessage } from './setupValidation';
 
@@ -146,5 +148,125 @@ describe('RulesPanel — сохранение артикула не дублир
     await userEvent.click(btn);
     expect(await screen.findByText('Не удалось сохранить. Попробуйте ещё раз.')).toBeInTheDocument();
     expect(btn).toBeEnabled();
+  });
+});
+
+// erp-y6tb9.19 / Task 7: каталожная позиция без обязательного правила — расчёт и превью заблокированы,
+// пока пользователь не подтвердит правила (макет T, вариант б).
+describe('RulesPanel — неполные правила каталога', () => {
+  const incomplete = (): PositionState => ({
+    ...emptyPosition(), name: 'HAN0412', articleCode: 'HAN0412', length: 1200, width: 800, height: 1000,
+    rulesMissing: ['state'],
+  });
+  const HINT = 'В каталоге у этого артикула нет хотя бы одного правила (вложение, способ или ориентация). Значения ниже — умолчания.';
+
+  it('до подтверждения: нет превью, формулы и высоты; сохранение недоступно; видны подсказка и кнопка', () => {
+    renderPanel(incomplete());
+    expect(screen.queryByTestId('stack-result')).toBeNull();
+    expect(screen.queryByText(/Формула/)).toBeNull();
+    expect(screen.getByText(HINT)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Подтвердить правила' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Обновить артикул' })).toBeDisabled();
+  });
+
+  it('подсказка начинается с декоративного ⚠ (макет T), скрытого от скринридера', () => {
+    renderPanel(incomplete());
+    const mark = screen.getByTestId('rules-incomplete-mark');
+    expect(mark).toHaveTextContent('⚠');
+    expect(mark).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByText(HINT)).toBeInTheDocument();
+  });
+
+  it('после «Подтвердить правила»: превью с 2 в стопке, формула, сохранение доступно, подсказка ушла', async () => {
+    const onChange = renderPanel(incomplete());
+    await userEvent.click(screen.getByRole('button', { name: 'Подтвердить правила' }));
+    expect(onChange).toHaveBeenCalledWith({ rulesMissing: undefined, rulesFrom: undefined });
+    expect(screen.getByTestId('stack-result')).toHaveTextContent('2');
+    expect(screen.getByText(/Формула/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Обновить артикул' })).toBeEnabled();
+    expect(screen.queryByText(HINT)).toBeNull();
+  });
+
+  it('обычная позиция без отметки: подсказки и кнопки нет', () => {
+    renderPanel({ ...incomplete(), rulesMissing: undefined });
+    expect(screen.queryByRole('button', { name: 'Подтвердить правила' })).toBeNull();
+    expect(screen.getByTestId('stack-result')).toBeInTheDocument();
+  });
+
+  it('нецелый шаг вложения скрывает превью', () => {
+    renderPanel({ ...nested(), rulesMissing: undefined, nestStepSequential: 120.5 });
+    expect(screen.queryByTestId('stack-result')).toBeNull();
+  });
+});
+
+// erp-twu1s (план palette v3, задача Г): «Regeln bestätigen» снимает и `rulesMissing`, и `rulesFrom` (правила
+// приняты человеком — больше не «правила прежнего артикула»); привязка после сохранения ставит
+// `rulesFrom = saved.itemCode` (строка теперь несёт правила этой записи каталога). Точные проверки: обычное
+// `toHaveBeenCalledWith` не отличает отсутствующий ключ от ключа со значением undefined.
+describe('RulesPanel — rulesFrom: confirm clears it, save-binding sets it (erp-twu1s)', () => {
+  const carried = (): PositionState => ({
+    ...emptyPosition(), name: 'EPAL 1', length: 1200, width: 800, height: 144,
+    rulesMissing: ['state'], rulesFrom: 'X-100',
+  });
+
+  it('«Подтвердить правила» шлёт ровно один патч с обоими ключами: rulesMissing и rulesFrom снимаются', async () => {
+    const onChange = renderPanel(carried());
+    await userEvent.click(screen.getByRole('button', { name: 'Подтвердить правила' }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange.mock.lastCall![0]).toStrictEqual({ rulesMissing: undefined, rulesFrom: undefined });
+  });
+
+  // Гейт кода 07.12, MUSS-1: свои неполные правила (rulesFrom = артикул строки) подтверждение не отвязывает —
+  // иначе паллета, выбранная потом, считалась бы по ним без блока.
+  it('«Подтвердить правила» у своих неполных правил: rulesMissing снимается, rulesFrom остаётся артикулом строки', async () => {
+    const onChange = renderPanel({ ...carried(), name: 'Palette X', articleCode: 'X-100' });
+    await userEvent.click(screen.getByRole('button', { name: 'Подтвердить правила' }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange.mock.lastCall![0]).toStrictEqual({ rulesMissing: undefined, rulesFrom: 'X-100' });
+  });
+
+  it('после успешного сохранения патч привязки содержит rulesFrom = saved.itemCode', async () => {
+    const saved: Article = {
+      itemCode: 'NEU-1', name: 'EPAL 1', length: 1200, width: 800, height: 144,
+      rules: { state: 'entschachtelt', nestingMode: 'pairwise', rotation: 'yawOnly' },
+      source: 'local', erpFields: [], updatedAt: 'x',
+    };
+    const onChange = renderPanel({ ...carried(), rulesMissing: undefined, rulesFrom: undefined }, vi.fn(), {
+      onSaveArticle: async () => saved,
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить артикул в базу' }));
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ articleCode: 'NEU-1' })));
+    expect(onChange.mock.lastCall![0]).toHaveProperty('rulesFrom', 'NEU-1');
+  });
+});
+
+// erp-twu1s (план palette v3, задача Д1 + Д2): плашка панели при правилах прежнего артикула — свой текст,
+// кнопка «Regeln bestätigen», нет превью, сохранение в каталог закрыто; при `rulesMissing` — прежний текст.
+describe('RulesPanel — carried-over rules block (erp-twu1s)', () => {
+  const carried = (): PositionState => ({
+    ...emptyPosition(), name: 'EPAL 1', length: 1200, width: 800, height: 144, rulesFrom: 'X-100',
+  });
+
+  it('rulesFrom ≠ articleCode: the unconfirmed hint, the confirm button, no stack-result, save disabled', () => {
+    renderPanel(carried());
+    expect(screen.getByText(t('setup.rules.unconfirmedHint', 'ru'))).toBeInTheDocument();
+    expect(screen.queryByText(t('setup.rules.incompleteHint', 'ru'))).toBeNull();
+    expect(screen.getByRole('button', { name: 'Подтвердить правила' })).toBeEnabled();
+    expect(screen.queryByTestId('stack-result')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Сохранить артикул в базу' })).toBeDisabled();
+  });
+
+  it('rulesMissing and carried-over rules: the old incomplete hint only', () => {
+    renderPanel({ ...carried(), rulesMissing: ['state'] });
+    expect(screen.getByText(t('setup.rules.incompleteHint', 'ru'))).toBeInTheDocument();
+    expect(screen.queryByText(t('setup.rules.unconfirmedHint', 'ru'))).toBeNull();
+  });
+
+  it('after the confirm button: preview back, save enabled, no hint', async () => {
+    renderPanel(carried());
+    await userEvent.click(screen.getByRole('button', { name: 'Подтвердить правила' }));
+    expect(screen.getByTestId('stack-result')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Сохранить артикул в базу' })).toBeEnabled();
+    expect(screen.queryByText(t('setup.rules.unconfirmedHint', 'ru'))).toBeNull();
   });
 });
